@@ -5,8 +5,9 @@ import { User } from '../models/userModel';
 import { AppError } from '../lib/AppError';
 import { DOC_LABELS, REQUIRED_DOCS, BusinessType } from '../constants/kyc';
 import { PaginationMeta } from '../lib/QueryBuilder';
-
-const BASE_URL = process.env.BASE_URL || `http://localhost:${process.env.PORT ?? 4000}`;
+import { uploadFile } from '../lib/storage';
+import { sendMail } from '../lib/mailer';
+import { templates } from '../lib/emailTemplates';
 
 const toArray = (val: unknown): string[] => {
   if (!val) return [];
@@ -14,8 +15,6 @@ const toArray = (val: unknown): string[] => {
   if (typeof val === 'string' && val.trim()) return [val.trim()];
   return [];
 };
-
-const buildFileUrl = (filePath: string) => `${BASE_URL}/${filePath.replace(/\\/g, '/')}`;
 
 export const submitKyc = async (
   userId: string,
@@ -38,21 +37,30 @@ export const submitKyc = async (
   const businessType = body.businessType as BusinessType;
   const requiredTypes = REQUIRED_DOCS[businessType] ?? [];
 
-  // Map incoming files — extra_N fields use their label from extraLabel_N
-  const newDocs = files.map((file) => {
+  // Upload files to Supabase and map to doc records
+  const newDocs = await Promise.all(files.map(async (file) => {
     const isExtra = file.fieldname.startsWith('extra_');
     const idx = isExtra ? file.fieldname.split('_')[1] : null;
+
+    const publicUrl = await uploadFile(
+      userId,
+      file.fieldname,
+      file.buffer,
+      file.originalname,
+      file.mimetype,
+    );
+
     return {
       type: isExtra ? 'other' : file.fieldname,
       label: isExtra
-        ? (String(body[`extraLabel_${idx}`] || file.originalname))
+        ? String(body[`extraLabel_${idx}`] || file.originalname)
         : (DOC_LABELS[file.fieldname] || file.fieldname),
-      filePath: file.path.replace(/\\/g, '/'),
+      filePath: publicUrl, // Supabase public URL stored directly
       originalName: file.originalname,
       mimeType: file.mimetype,
       uploadedAt: new Date(),
     };
-  });
+  }));
 
   const newDocTypes = new Set(newDocs.filter((d) => d.type !== 'other').map((d) => d.type));
 
@@ -148,16 +156,10 @@ export const listKyc = async (
   return { data, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
 };
 
-export const getKycById = async (kycId: string): Promise<IKyc & { documentUrls: Record<string, string> }> => {
+export const getKycById = async (kycId: string): Promise<IKyc> => {
   const kyc = await Kyc.findById(kycId);
   if (!kyc || kyc.deletedAt) throw AppError.notFound('KYC');
-
-  const documentUrls: Record<string, string> = {};
-  kyc.documents.forEach((doc, i) => {
-    documentUrls[`${doc.type}_${i}`] = buildFileUrl(doc.filePath);
-  });
-
-  return Object.assign(kyc, { documentUrls });
+  return kyc;
 };
 
 export const reviewKyc = async (
@@ -179,6 +181,16 @@ export const reviewKyc = async (
   } else {
     await User.findByIdAndUpdate(kyc.endClientId, { status: 'pending' });
   }
+
+  const mailMap = {
+    approved: () => templates.kycApproved(kyc.name),
+    rejected: () => templates.kycRejected(kyc.name, payload.reviewNote ?? ''),
+    on_hold:  () => templates.kycOnHold(kyc.name,  payload.reviewNote ?? ''),
+  };
+  const { subject, html } = mailMap[payload.status]();
+  sendMail({ to: kyc.email, subject, html }).catch((e) =>
+    console.error(`kyc ${payload.status} mail failed:`, e.message),
+  );
 
   return kyc;
 };

@@ -2,7 +2,13 @@ import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import authService from '../services/authService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
-import { registerSchema, loginSchema, updateProfileSchema } from '../validators/authValidator';
+import {
+  registerSchema,
+  loginSchema,
+  updateProfileSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from '../validators/authValidator';
 import { AUTH_CONSTANTS } from '../constants/auth';
 import { AppError } from '../lib/AppError';
 import { User } from '../models/userModel';
@@ -98,6 +104,36 @@ export const me = async (req: Request, res: Response): Promise<void> => {
     successResponse(res, { user });
   } catch (error) {
     handleError(res, error, 'me');
+  }
+};
+
+export const forgotPassword = async (req: Request, res: Response): Promise<void> => {
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+
+  try {
+    await authService.forgotPassword(parsed.data.email);
+    successResponse(res, { message: 'If that email is registered, a reset link has been sent.' });
+  } catch (error) {
+    handleError(res, error, 'forgotPassword');
+  }
+};
+
+export const resetPassword = async (req: Request, res: Response): Promise<void> => {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+
+  try {
+    await authService.resetPassword(parsed.data.token, parsed.data.newPassword);
+    successResponse(res, { message: 'Password updated successfully. You can now log in.' });
+  } catch (error) {
+    handleError(res, error, 'resetPassword');
   }
 };
 

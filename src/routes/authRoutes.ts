@@ -1,5 +1,14 @@
 import { Router } from 'express';
-import { register, login, logout, refresh, me, updateMe } from '../controllers/authController';
+import {
+  register,
+  login,
+  logout,
+  refresh,
+  me,
+  updateMe,
+  forgotPassword,
+  resetPassword,
+} from '../controllers/authController';
 import { requireAuth } from '../middlewares/authMiddleware';
 
 const router = Router();
@@ -10,5 +19,7 @@ router.post('/logout', logout);
 router.post('/refresh', refresh);
 router.get('/me', requireAuth, me);
 router.patch('/me', requireAuth, updateMe);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
 
 export default router;

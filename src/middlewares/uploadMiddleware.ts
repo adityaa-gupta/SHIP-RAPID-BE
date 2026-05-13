@@ -1,20 +1,6 @@
 import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
 import { Request, Response, NextFunction } from 'express';
 import { errorResponse } from '../helpers/responseHelper';
-
-const storage = multer.diskStorage({
-  destination: (req, _file, cb) => {
-    const dir = path.join('uploads', 'kyc', req.user!.id);
-    fs.mkdirSync(dir, { recursive: true });
-    cb(null, dir);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${Date.now()}${ext}`);
-  },
-});
 
 const fileFilter = (
   _req: Request,
@@ -30,7 +16,7 @@ const fileFilter = (
 };
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   fileFilter,
   limits: { fileSize: 5 * 1024 * 1024 },
 });

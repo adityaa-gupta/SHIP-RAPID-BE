@@ -10,6 +10,8 @@ export interface IUser extends Document {
   role: Role;
   status: UserStatus;
   lastLoginAt: Date | null;
+  passwordResetToken: string | null;
+  passwordResetExpiry: Date | null;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -51,6 +53,14 @@ const userSchema = new Schema<IUser>(
       required: true,
     },
     lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+    passwordResetToken: {
+      type: String,
+      default: null,
+    },
+    passwordResetExpiry: {
       type: Date,
       default: null,
     },

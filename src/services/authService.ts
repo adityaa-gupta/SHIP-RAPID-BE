@@ -1,8 +1,11 @@
+import crypto from 'crypto';
 import { User, IUser } from '../models/userModel';
 import { hashPassword, comparePassword, generateTokens, Tokens } from '../helpers/authHelper';
 import { ROLES } from '../constants/roles';
 import { STATUS } from '../constants/status';
 import { AppError } from '../lib/AppError';
+import { sendMail } from '../lib/mailer';
+import { templates } from '../lib/emailTemplates';
 
 interface PublicUser {
   id: string;
@@ -43,7 +46,46 @@ class AuthService {
       status: STATUS.PENDING,
     });
 
+    const { subject, html } = templates.userRegistered();
+    sendMail({ to: email, subject, html }).catch((e) =>
+      console.error('welcome mail failed:', e.message),
+    );
+
     return toPublicUser(user);
+  }
+
+  async forgotPassword(email: string): Promise<void> {
+    const user = await User.findOne({ email, deletedAt: null });
+    if (!user) return; // silently succeed to avoid email enumeration
+
+    const plainToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(plainToken).digest('hex');
+
+    user.passwordResetToken = hashedToken;
+    user.passwordResetExpiry = new Date(Date.now() + 30 * 60 * 1000);
+    await user.save();
+
+    const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${plainToken}`;
+    const { subject, html } = templates.forgotPassword(user.name ?? '', resetUrl);
+    sendMail({ to: user.email, subject, html }).catch((e) =>
+      console.error('forgot password mail failed:', e.message),
+    );
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<void> {
+    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+    const user = await User.findOne({
+      passwordResetToken: hashedToken,
+      passwordResetExpiry: { $gt: new Date() },
+      deletedAt: null,
+    });
+
+    if (!user) throw AppError.badRequest('Reset link is invalid or has expired.');
+
+    user.passwordHash = await hashPassword(newPassword);
+    user.passwordResetToken = null;
+    user.passwordResetExpiry = null;
+    await user.save();
   }
 
   async loginUser(email: string, password: string): Promise<LoginResult> {
