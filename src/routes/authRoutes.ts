@@ -1,0 +1,14 @@
+import { Router } from 'express';
+import { register, login, logout, refresh, me, updateMe } from '../controllers/authController';
+import { requireAuth } from '../middlewares/authMiddleware';
+
+const router = Router();
+
+router.post('/register', register);
+router.post('/login', login);
+router.post('/logout', logout);
+router.post('/refresh', refresh);
+router.get('/me', requireAuth, me);
+router.patch('/me', requireAuth, updateMe);
+
+export default router;

@@ -1,0 +1,41 @@
+import 'dotenv/config';
+import mongoose from 'mongoose';
+import express from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+
+import authRoutes from './routes/authRoutes';
+import userRoutes from './routes/userRoutes';
+import kycRoutes from './routes/kycRoutes';
+import loggerMiddleware from './middlewares/loggerMiddleware';
+
+const app = express();
+const PORT = process.env.PORT ?? 4000;
+
+const corsOrigins = process.env.CORS_ORIGINS?.split(',') ?? ['http://localhost:3000'];
+app.use(cors({ origin: corsOrigins, credentials: true }));
+app.use(express.json());
+app.use(cookieParser());
+app.use(loggerMiddleware);
+app.use('/uploads', express.static('uploads'));
+
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/users', userRoutes);
+app.use('/api/v1/kyc', kycRoutes);
+
+app.get('/', (_req, res) => {
+  res.json({ message: 'Ship-Rapid API is running' });
+});
+
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('Connected to MongoDB');
+    app.listen(PORT, () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  })
+  .catch((err: Error) => {
+    console.error('Failed to connect to MongoDB:', err.message);
+    process.exit(1);
+  });

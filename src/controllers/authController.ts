@@ -1,0 +1,126 @@
+import { Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import authService from '../services/authService';
+import { successResponse, errorResponse } from '../helpers/responseHelper';
+import { registerSchema, loginSchema, updateProfileSchema } from '../validators/authValidator';
+import { AUTH_CONSTANTS } from '../constants/auth';
+import { AppError } from '../lib/AppError';
+import { User } from '../models/userModel';
+import { generateTokens, TokenPayload } from '../helpers/authHelper';
+
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict' as const,
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+};
+
+const handleError = (res: Response, error: unknown, context: string): Response => {
+  if (error instanceof AppError) {
+    return errorResponse(res, error.code, error.message, error.details, error.statusCode);
+  }
+  console.error(`${context}:`, error);
+  return errorResponse(res, 'INTERNAL_SERVER_ERROR', 'An unexpected error occurred', null, 500);
+};
+
+export const register = async (req: Request, res: Response): Promise<void> => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+
+  try {
+    const user = await authService.registerUser(parsed.data.email, parsed.data.password);
+    successResponse(res, { user }, null, 201);
+  } catch (error) {
+    handleError(res, error, 'register');
+  }
+};
+
+export const login = async (req: Request, res: Response): Promise<void> => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+
+  try {
+    const { user, tokens } = await authService.loginUser(parsed.data.email, parsed.data.password);
+    res.cookie(AUTH_CONSTANTS.COOKIE_REFRESH_TOKEN, tokens.refreshToken, COOKIE_OPTIONS);
+    successResponse(res, { user, accessToken: tokens.accessToken });
+  } catch (error) {
+    handleError(res, error, 'login');
+  }
+};
+
+export const logout = (_req: Request, res: Response): void => {
+  res.clearCookie(AUTH_CONSTANTS.COOKIE_REFRESH_TOKEN);
+  successResponse(res, { message: 'Logged out successfully' });
+};
+
+export const refresh = async (req: Request, res: Response): Promise<void> => {
+  const refreshToken = req.cookies[AUTH_CONSTANTS.COOKIE_REFRESH_TOKEN] as string | undefined;
+
+  if (!refreshToken) {
+    errorResponse(res, 'UNAUTHORIZED', 'Refresh token is missing', null, 401);
+    return;
+  }
+
+  try {
+    const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET) as TokenPayload;
+
+    const user = await User.findById(decoded.id);
+    if (!user || user.deletedAt !== null) {
+      errorResponse(res, 'UNAUTHORIZED', 'User not found or inactive', null, 401);
+      return;
+    }
+
+    const tokens = generateTokens(user);
+    res.cookie(AUTH_CONSTANTS.COOKIE_REFRESH_TOKEN, tokens.refreshToken, COOKIE_OPTIONS);
+    successResponse(res, { accessToken: tokens.accessToken });
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError) {
+      errorResponse(res, 'UNAUTHORIZED', 'Invalid or expired refresh token', null, 401);
+      return;
+    }
+    handleError(res, error, 'refresh');
+  }
+};
+
+export const me = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const user = await User.findById(req.user!.id).select('-passwordHash -__v -deletedAt');
+    if (!user) {
+      errorResponse(res, 'NOT_FOUND', 'User not found', null, 404);
+      return;
+    }
+    successResponse(res, { user });
+  } catch (error) {
+    handleError(res, error, 'me');
+  }
+};
+
+export const updateMe = async (req: Request, res: Response): Promise<void> => {
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user!.id,
+      { $set: parsed.data },
+      { new: true, runValidators: true },
+    ).select('-passwordHash -__v -deletedAt');
+
+    if (!user) {
+      errorResponse(res, 'NOT_FOUND', 'User not found', null, 404);
+      return;
+    }
+    successResponse(res, { user });
+  } catch (error) {
+    handleError(res, error, 'updateMe');
+  }
+};
