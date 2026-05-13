@@ -23,9 +23,8 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/kyc', kycRoutes);
 
-app.get('/', (_req, res) => {
-  res.json({ message: 'Ship-Rapid API is running' });
-});
+app.get('/', (_req, res) => { res.json({ message: 'Ship-Rapid API is running' }); });
+app.get('/api/v1/health', (_req, res) => { res.json({ status: 'ok' }); });
 
 mongoose
   .connect(process.env.MONGO_URI)
