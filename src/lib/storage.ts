@@ -1,9 +1,13 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import path from 'path';
+import {
+  S3Client,
+  PutObjectCommand,
+  DeleteObjectCommand,
+} from "@aws-sdk/client-s3";
+import path from "path";
 
-const SUPABASE_PROJECT_ID = 'kbgiqaruscmxdtpoboyp';
-const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'kyc-documents';
-const REGION = process.env.SUPABASE_REGION || 'ap-south-1';
+const SUPABASE_PROJECT_ID = "kbgiqaruscmxdtpoboyp";
+const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || "ship-rapid";
+const REGION = process.env.SUPABASE_REGION || "ap-southeast-1";
 
 const s3 = new S3Client({
   region: REGION,
@@ -29,12 +33,14 @@ export const uploadFile = async (
   const ext = path.extname(originalName);
   const key = `kyc/${userId}/${fieldname}-${Date.now()}${ext}`;
 
-  await s3.send(new PutObjectCommand({
-    Bucket: BUCKET,
-    Key: key,
-    Body: buffer,
-    ContentType: mimeType,
-  }));
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: buffer,
+      ContentType: mimeType,
+    }),
+  );
 
   // Return the public URL — stored directly in MongoDB
   return getPublicUrl(key);

@@ -1,5 +1,10 @@
-import mongoose, { Schema, Document, Types } from 'mongoose';
-import { BusinessType, KycStatus, BUSINESS_TYPES, KYC_STATUS } from '../constants/kyc';
+import mongoose, { Schema, Document, Types } from "mongoose";
+import {
+  BusinessType,
+  KycStatus,
+  BUSINESS_TYPES,
+  KYC_STATUS,
+} from "../constants/kyc";
 
 export interface IKycDocument {
   type: string;
@@ -71,7 +76,7 @@ const kycDocumentSchema = new Schema<IKycDocument>(
 
 const kycSchema = new Schema<IKyc>(
   {
-    endClientId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    endClientId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     email: { type: String, required: true, lowercase: true },
     name: { type: String, required: true },
     mobile: { type: String, required: true },
@@ -83,7 +88,7 @@ const kycSchema = new Schema<IKyc>(
       city: { type: String, required: true },
       state: { type: String, required: true },
       pincode: { type: String, required: true },
-      country: { type: String, required: true, default: 'India' },
+      country: { type: String, required: true, default: "India" },
     },
     businessName: { type: String, required: true },
     businessType: {
@@ -104,10 +109,10 @@ const kycSchema = new Schema<IKyc>(
     status: {
       type: String,
       enum: Object.values(KYC_STATUS),
-      default: KYC_STATUS.SUBMITTED,
+      default: KYC_STATUS.DRAFT,
     },
     reviewNote: { type: String },
-    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
     reviewedAt: { type: Date },
     submittedAt: { type: Date, default: Date.now },
     deletedAt: { type: Date, default: null },
@@ -118,4 +123,4 @@ const kycSchema = new Schema<IKyc>(
 kycSchema.index({ endClientId: 1 }, { unique: true });
 kycSchema.index({ status: 1 });
 
-export const Kyc = mongoose.model<IKyc>('Kyc', kycSchema);
+export const Kyc = mongoose.model<IKyc>("Kyc", kycSchema);

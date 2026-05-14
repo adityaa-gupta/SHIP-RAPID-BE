@@ -1,6 +1,6 @@
 declare namespace NodeJS {
   interface ProcessEnv {
-    NODE_ENV: 'development' | 'production' | 'test';
+    NODE_ENV: "development" | "production" | "test";
     PORT?: string;
     MONGO_URI: string;
     JWT_ACCESS_SECRET: string;
@@ -10,6 +10,14 @@ declare namespace NodeJS {
     BCRYPT_ROUNDS?: string;
     PARTNER_CREDENTIAL_ENCRYPTION_KEY?: string;
     BASE_URL?: string;
+    FRONTEND_URL?: string;
     CORS_ORIGINS?: string;
+    SMTP_USER?: string;
+    SMTP_PASS?: string;
+    SMTP_FROM?: string;
+    SUPABASE_STORAGE_BUCKET?: string;
+    SUPABASE_REGION?: string;
+    SUPABASE_S3_ACCESS_KEY_ID?: string;
+    SUPABASE_S3_SECRET_ACCESS_KEY?: string;
   }
 }
