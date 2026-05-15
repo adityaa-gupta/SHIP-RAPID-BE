@@ -1,8 +1,9 @@
 export const STATUS = {
-  PENDING: 'pending',
+  INVITED:  'invited',
+  PENDING:  'pending',
   APPROVED: 'approved',
   REJECTED: 'rejected',
-  ON_HOLD: 'on_hold',
+  ON_HOLD:  'on_hold',
   INACTIVE: 'inactive',
 } as const;
 

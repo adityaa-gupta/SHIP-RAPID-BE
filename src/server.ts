@@ -7,6 +7,9 @@ import cookieParser from 'cookie-parser';
 import authRoutes from './routes/authRoutes';
 import userRoutes from './routes/userRoutes';
 import kycRoutes from './routes/kycRoutes';
+import clientRoutes from './routes/clientRoutes';
+import auditLogRoutes from './routes/auditLogRoutes';
+import { orderRouter, adminOrderRouter } from './routes/orderRoutes';
 import loggerMiddleware from './middlewares/loggerMiddleware';
 
 const app = express();
@@ -17,11 +20,13 @@ app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 app.use(loggerMiddleware);
-app.use('/uploads', express.static('uploads'));
-
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/kyc', kycRoutes);
+app.use('/api/v1/admin/clients', clientRoutes);
+app.use('/api/v1/admin/audit-logs', auditLogRoutes);
+app.use('/api/v1/orders', orderRouter);
+app.use('/api/v1/admin/orders', adminOrderRouter);
 
 app.get('/', (_req, res) => { res.json({ message: 'Ship-Rapid API is running' }); });
 app.get('/api/v1/health', (_req, res) => { res.json({ status: 'ok' }); });

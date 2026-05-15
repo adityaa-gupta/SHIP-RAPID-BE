@@ -8,6 +8,7 @@ import {
   updateProfileSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  acceptInviteSchema,
 } from '../validators/authValidator';
 import { AUTH_CONSTANTS } from '../constants/auth';
 import { AppError } from '../lib/AppError';
@@ -134,6 +135,21 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     successResponse(res, { message: 'Password updated successfully. You can now log in.' });
   } catch (error) {
     handleError(res, error, 'resetPassword');
+  }
+};
+
+export const acceptInvite = async (req: Request, res: Response): Promise<void> => {
+  const parsed = acceptInviteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    const { user, tokens } = await authService.acceptInvite(parsed.data.token, parsed.data.password);
+    res.cookie(AUTH_CONSTANTS.COOKIE_REFRESH_TOKEN, tokens.refreshToken, COOKIE_OPTIONS);
+    successResponse(res, { user, accessToken: tokens.accessToken });
+  } catch (error) {
+    handleError(res, error, 'acceptInvite');
   }
 };
 

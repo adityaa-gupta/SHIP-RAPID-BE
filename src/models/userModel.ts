@@ -12,6 +12,10 @@ export interface IUser extends Document {
   lastLoginAt: Date | null;
   passwordResetToken: string | null;
   passwordResetExpiry: Date | null;
+  inviteToken: string | null;
+  inviteTokenExpiry: Date | null;
+  deliveryType: 'manual' | 'auto';
+  assignedDeliveryPartnerId: mongoose.Types.ObjectId | null;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -28,7 +32,7 @@ const userSchema = new Schema<IUser>(
     },
     passwordHash: {
       type: String,
-      required: true,
+      default: '',
     },
     name: {
       type: String,
@@ -62,6 +66,24 @@ const userSchema = new Schema<IUser>(
     },
     passwordResetExpiry: {
       type: Date,
+      default: null,
+    },
+    inviteToken: {
+      type: String,
+      default: null,
+    },
+    inviteTokenExpiry: {
+      type: Date,
+      default: null,
+    },
+    deliveryType: {
+      type: String,
+      enum: ['manual', 'auto'],
+      default: 'manual',
+    },
+    assignedDeliveryPartnerId: {
+      type: Schema.Types.ObjectId,
+      ref: 'DeliveryPartner',
       default: null,
     },
     deletedAt: {

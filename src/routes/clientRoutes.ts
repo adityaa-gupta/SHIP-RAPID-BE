@@ -1,0 +1,15 @@
+import { Router } from 'express';
+import { requireAuth, requireRole } from '../middlewares/authMiddleware';
+import { ROLES } from '../constants/roles';
+import { inviteClient, listClients, getClient, resendInvite } from '../controllers/clientController';
+
+const router = Router();
+
+router.use(requireAuth, requireRole(ROLES.ADMIN));
+
+router.post('/invite', inviteClient);
+router.post('/:id/resend-invite', resendInvite);
+router.get('/', listClients);
+router.get('/:id', getClient);
+
+export default router;

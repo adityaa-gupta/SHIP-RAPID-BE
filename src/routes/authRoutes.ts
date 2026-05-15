@@ -8,6 +8,7 @@ import {
   updateMe,
   forgotPassword,
   resetPassword,
+  acceptInvite,
 } from '../controllers/authController';
 import { requireAuth } from '../middlewares/authMiddleware';
 
@@ -21,5 +22,6 @@ router.get('/me', requireAuth, me);
 router.patch('/me', requireAuth, updateMe);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
+router.post('/accept-invite', acceptInvite);
 
 export default router;

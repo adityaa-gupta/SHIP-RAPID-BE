@@ -1,9 +1,11 @@
-import { FilterQuery } from "mongoose";
+import mongoose, { FilterQuery } from "mongoose";
 import { ParsedQs } from "qs";
 import { Kyc, IKyc } from "../models/kycModel";
 import { User } from "../models/userModel";
+import { AuditLog } from "../models/auditLogModel";
 import { AppError } from "../lib/AppError";
 import { DOC_LABELS, REQUIRED_DOCS, BusinessType } from "../constants/kyc";
+import { AUDIT_ACTIONS } from "../constants/auditActions";
 import { PaginationMeta } from "../lib/QueryBuilder";
 import { uploadFile } from "../lib/storage";
 import { sendMail } from "../lib/mailer";
@@ -129,6 +131,14 @@ export const submitKyc = async (
     },
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
+
+  AuditLog.create({
+    action: AUDIT_ACTIONS.KYC_SUBMITTED,
+    performedBy: new mongoose.Types.ObjectId(userId),
+    targetId: kyc._id as mongoose.Types.ObjectId,
+    targetModel: 'Kyc',
+    details: { businessName: body.businessName, businessType },
+  }).catch((e) => console.error('kyc submitted audit log failed:', e.message));
 
   return kyc;
 };

@@ -1,0 +1,130 @@
+import crypto from 'crypto';
+import mongoose from 'mongoose';
+import { User, IUser } from '../models/userModel';
+import { AuditLog } from '../models/auditLogModel';
+import { AppError } from '../lib/AppError';
+import { ROLES } from '../constants/roles';
+import { STATUS } from '../constants/status';
+import { AUDIT_ACTIONS } from '../constants/auditActions';
+import { sendMail } from '../lib/mailer';
+import { templates } from '../lib/emailTemplates';
+
+interface PublicClient {
+  id: string;
+  email: string;
+  name: string | null;
+  status: string;
+  deliveryType: string;
+  createdAt: Date;
+}
+
+const toPublicClient = (user: IUser): PublicClient => ({
+  id: String(user._id),
+  email: user.email,
+  name: user.name ?? null,
+  status: user.status,
+  deliveryType: user.deliveryType,
+  createdAt: user.createdAt,
+});
+
+class ClientService {
+  async inviteClient(name: string, email: string, adminId: string): Promise<PublicClient> {
+    const existing = await User.findOne({ email });
+    if (existing) throw AppError.conflict('A user with this email already exists');
+
+    const plainToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(plainToken).digest('hex');
+
+    const user = await User.create({
+      email,
+      name,
+      passwordHash: '',
+      role: ROLES.END_CLIENT,
+      status: STATUS.INVITED,
+      inviteToken: hashedToken,
+      inviteTokenExpiry: new Date(Date.now() + 48 * 60 * 60 * 1000),
+    });
+
+    await AuditLog.create({
+      action: AUDIT_ACTIONS.CLIENT_INVITED,
+      performedBy: new mongoose.Types.ObjectId(adminId),
+      targetId: user._id as mongoose.Types.ObjectId,
+      targetModel: 'User',
+      details: { name, email },
+    });
+
+    const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${plainToken}`;
+    const { subject, html } = templates.clientInvite(name, inviteUrl);
+    sendMail({ to: email, subject, html }).catch((e) =>
+      console.error('client invite mail failed:', e.message),
+    );
+
+    return toPublicClient(user);
+  }
+
+  async listClients(
+    query: Record<string, string>,
+  ): Promise<{ data: PublicClient[]; meta: { page: number; limit: number; total: number; totalPages: number } }> {
+    const page = Math.max(1, parseInt(query.page ?? '1', 10));
+    const limit = Math.min(100, Math.max(1, parseInt(query.limit ?? '20', 10)));
+    const skip = (page - 1) * limit;
+    const sortField = typeof query.sort === 'string' && query.sort.replace(/^-/, '') ? query.sort.replace(/^-/, '') : 'createdAt';
+    const sortDir = typeof query.sort === 'string' && !query.sort.startsWith('-') ? 1 : -1;
+
+    const baseFilter: Record<string, unknown> = { role: ROLES.END_CLIENT, deletedAt: null };
+    if (query.status) baseFilter.status = query.status;
+    if (query.search) {
+      baseFilter.$or = [
+        { name: { $regex: query.search, $options: 'i' } },
+        { email: { $regex: query.search, $options: 'i' } },
+      ];
+    }
+
+    const [users, total] = await Promise.all([
+      User.find(baseFilter).sort({ [sortField]: sortDir }).skip(skip).limit(limit),
+      User.countDocuments(baseFilter),
+    ]);
+
+    return {
+      data: users.map(toPublicClient),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  async resendInvite(clientId: string, adminId: string): Promise<void> {
+    const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
+    if (!user) throw AppError.notFound('Client');
+    if (user.status !== STATUS.INVITED) {
+      throw AppError.badRequest('Invite can only be resent for clients with pending invite status');
+    }
+
+    const plainToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(plainToken).digest('hex');
+
+    user.inviteToken = hashedToken;
+    user.inviteTokenExpiry = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    await user.save();
+
+    await AuditLog.create({
+      action: AUDIT_ACTIONS.CLIENT_INVITE_RESENT,
+      performedBy: new mongoose.Types.ObjectId(adminId),
+      targetId: user._id as mongoose.Types.ObjectId,
+      targetModel: 'User',
+      details: { email: user.email },
+    });
+
+    const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${plainToken}`;
+    const { subject, html } = templates.clientInvite(user.name ?? user.email, inviteUrl);
+    sendMail({ to: user.email, subject, html }).catch((e) =>
+      console.error('resend invite mail failed:', e.message),
+    );
+  }
+
+  async getClientById(clientId: string): Promise<PublicClient> {
+    const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
+    if (!user) throw AppError.notFound('Client');
+    return toPublicClient(user);
+  }
+}
+
+export default new ClientService();

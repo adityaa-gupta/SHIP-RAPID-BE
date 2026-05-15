@@ -1,8 +1,11 @@
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { User, IUser } from '../models/userModel';
+import { AuditLog } from '../models/auditLogModel';
 import { hashPassword, comparePassword, generateTokens, Tokens } from '../helpers/authHelper';
 import { ROLES } from '../constants/roles';
 import { STATUS } from '../constants/status';
+import { AUDIT_ACTIONS } from '../constants/auditActions';
 import { AppError } from '../lib/AppError';
 import { sendMail } from '../lib/mailer';
 import { templates } from '../lib/emailTemplates';
@@ -88,6 +91,36 @@ class AuthService {
     await user.save();
   }
 
+  async acceptInvite(token: string, password: string): Promise<LoginResult> {
+    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+    const user = await User.findOne({
+      inviteToken: hashedToken,
+      inviteTokenExpiry: { $gt: new Date() },
+      deletedAt: null,
+    });
+
+    if (!user) throw AppError.badRequest('Invite link is invalid or has expired.');
+
+    user.passwordHash = await hashPassword(password);
+    user.inviteToken = null;
+    user.inviteTokenExpiry = null;
+    user.status = STATUS.PENDING;
+    await user.save();
+
+    AuditLog.create({
+      action: AUDIT_ACTIONS.CLIENT_ONBOARDED,
+      performedBy: user._id as mongoose.Types.ObjectId,
+      targetId: user._id as mongoose.Types.ObjectId,
+      targetModel: 'User',
+      details: { email: user.email },
+    }).catch((e) => console.error('client onboarded audit log failed:', e.message));
+
+    return {
+      user: toPublicUser(user),
+      tokens: generateTokens(user),
+    };
+  }
+
   async loginUser(email: string, password: string): Promise<LoginResult> {
     const user = await User.findOne({ email, deletedAt: null });
 
@@ -95,6 +128,9 @@ class AuthService {
       throw AppError.unauthorized('Invalid email or password');
     }
 
+    if (user.status === STATUS.INVITED) {
+      throw AppError.forbidden('Please accept your invite email and set a password before logging in.');
+    }
     if (user.status === STATUS.INACTIVE || user.status === STATUS.REJECTED) {
       throw AppError.forbidden(`Account is ${user.status}. Please contact support.`);
     }
