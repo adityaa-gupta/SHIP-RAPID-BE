@@ -1,6 +1,6 @@
+import dns from 'node:dns';
+dns.setDefaultResultOrder('ipv4first');
 import 'dotenv/config';
-import { setDefaultResultOrder } from 'dns';
-setDefaultResultOrder('ipv4first'); // prevent ENETUNREACH on IPv6-only hosts
 import mongoose from 'mongoose';
 import express from 'express';
 import cors from 'cors';

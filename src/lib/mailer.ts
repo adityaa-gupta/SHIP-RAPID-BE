@@ -1,7 +1,5 @@
-import nodemailer from 'nodemailer';
 import dns from 'node:dns';
-
-dns.setDefaultResultOrder('ipv4first');
+import nodemailer from 'nodemailer';
 
 const transporter = nodemailer.createTransport({
   host: 'smtp.gmail.com',
@@ -9,10 +7,13 @@ const transporter = nodemailer.createTransport({
   secure: false,
   requireTLS: true,
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  family: 4,
+  dnsTimeout:        10_000,
   connectionTimeout: 10_000,
   greetingTimeout:   10_000,
   socketTimeout:     20_000,
+  // @ts-expect-error nodemailer accepts this but typings lag
+  lookup: (hostname: string, _opts: unknown, cb: any) =>
+    dns.lookup(hostname, { family: 4 }, cb),
 } as nodemailer.TransportOptions);
 
 export const initMailer = async () => {
