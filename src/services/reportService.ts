@@ -167,57 +167,104 @@ class ReportService {
     ]);
   }
 
-  async getOrdersPerClientOverTime(from: Date, to: Date, groupBy: GroupBy, clientId?: string, limit = 5) {
-    const baseMatch = orderMatch(from, to, clientId);
-
-    if (clientId) {
-      const [series, user] = await Promise.all([
-        Order.aggregate([
-          { $match: baseMatch },
-          { $group: { _id: dateGroupExpr('createdAt', groupBy), count: { $sum: 1 } } },
-          { $sort: { _id: 1 } },
-          { $project: { _id: 0, date: '$_id', clientId: { $literal: clientId }, count: 1 } },
-        ]),
-        User.findById(clientId).select('name email').lean(),
-      ]);
-      return {
-        clients: [{ clientId, clientName: user?.name ?? user?.email ?? 'Unknown' }],
-        series,
-      };
-    }
-
-    // Find top N clients then get their time series in one aggregation
-    const topClients = await Order.aggregate([
-      { $match: baseMatch },
-      { $group: { _id: '$endClientId', count: { $sum: 1 } } },
-      { $sort: { count: -1 } },
-      { $limit: limit },
-      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } },
-      { $unwind: { path: '$user', preserveNullAndEmptyArrays: false } },
-      { $project: { _id: 0, clientId: { $toString: '$_id' }, clientName: '$user.name', clientEmail: '$user.email' } },
-    ]) as { clientId: string; clientName: string | null; clientEmail: string }[];
-
-    if (topClients.length === 0) return { clients: [], series: [] };
-
-    const topIds = topClients.map((c) => new mongoose.Types.ObjectId(c.clientId));
-
-    const series = await Order.aggregate([
-      { $match: { ...baseMatch, endClientId: { $in: topIds } } },
+  async getDeliveryRateTrend(from: Date, to: Date, groupBy: GroupBy, clientId?: string) {
+    return Order.aggregate([
+      { $match: orderMatch(from, to, clientId) },
       {
         $group: {
-          _id: { date: dateGroupExpr('createdAt', groupBy), clientId: '$endClientId' },
-          count: { $sum: 1 },
+          _id:       dateGroupExpr('createdAt', groupBy),
+          total:     { $sum: 1 },
+          delivered: { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.DELIVERED] }, 1, 0] } },
+          rto:       { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.RTO_DELIVERED] }, 1, 0] } },
         },
       },
-      { $sort: { '_id.date': 1 } },
       {
-        $project: {
-          _id: 0, date: '$_id.date', clientId: { $toString: '$_id.clientId' }, count: 1,
+        $addFields: {
+          deliveryRate: {
+            $cond: [{ $gt: ['$total', 0] },
+              { $round: [{ $multiply: [{ $divide: ['$delivered', '$total'] }, 100] }, 1] }, 0],
+          },
+          rtoRate: {
+            $cond: [{ $gt: ['$total', 0] },
+              { $round: [{ $multiply: [{ $divide: ['$rto', '$total'] }, 100] }, 1] }, 0],
+          },
         },
       },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, date: '$_id', deliveryRate: 1, rtoRate: 1, total: 1 } },
     ]);
+  }
 
-    return { clients: topClients, series };
+  async getStatePerformance(from: Date, to: Date, clientId?: string, limit = 15) {
+    return Order.aggregate([
+      { $match: orderMatch(from, to, clientId) },
+      {
+        $group: {
+          _id:        '$recipient.address.state',
+          total:      { $sum: 1 },
+          delivered:  { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.DELIVERED] }, 1, 0] } },
+          rto:        { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.RTO_DELIVERED] }, 1, 0] } },
+          exceptions: {
+            $sum: {
+              $cond: [{ $in: ['$status', [ORDER_STATUS.CANCELLED, ORDER_STATUS.LOST, ORDER_STATUS.EXCEPTION]] }, 1, 0],
+            },
+          },
+        },
+      },
+      {
+        $addFields: {
+          deliveryRate: {
+            $cond: [{ $gt: ['$total', 0] },
+              { $round: [{ $multiply: [{ $divide: ['$delivered', '$total'] }, 100] }, 1] }, 0],
+          },
+          rtoRate: {
+            $cond: [{ $gt: ['$total', 0] },
+              { $round: [{ $multiply: [{ $divide: ['$rto', '$total'] }, 100] }, 1] }, 0],
+          },
+        },
+      },
+      { $sort: { total: -1 } },
+      { $limit: limit },
+      { $project: { _id: 0, state: '$_id', total: 1, delivered: 1, rto: 1, exceptions: 1, deliveryRate: 1, rtoRate: 1 } },
+    ]);
+  }
+
+  async getStatusFunnel(from: Date, to: Date, clientId?: string) {
+    const FUNNEL_ORDER = [
+      ORDER_STATUS.CREATED, ORDER_STATUS.MANIFESTED, ORDER_STATUS.PICKED_UP,
+      ORDER_STATUS.IN_TRANSIT, ORDER_STATUS.OUT_FOR_DELIVERY, ORDER_STATUS.DELIVERED,
+      ORDER_STATUS.RTO_INITIATED, ORDER_STATUS.RTO_IN_TRANSIT, ORDER_STATUS.RTO_DELIVERED,
+      ORDER_STATUS.CANCELLED, ORDER_STATUS.LOST, ORDER_STATUS.EXCEPTION,
+    ];
+
+    const rows = await Order.aggregate([
+      { $match: orderMatch(from, to, clientId) },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+      { $project: { _id: 0, status: '$_id', count: 1 } },
+    ]) as { status: string; count: number }[];
+
+    const countMap = new Map(rows.map((r) => [r.status, r.count]));
+    return FUNNEL_ORDER
+      .filter((s) => countMap.has(s))
+      .map((s) => ({ status: s, count: countMap.get(s)! }));
+  }
+
+  async getWeeklyPattern(from: Date, to: Date, clientId?: string) {
+    const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    const rows = await Order.aggregate([
+      { $match: orderMatch(from, to, clientId) },
+      { $group: { _id: { $dayOfWeek: '$createdAt' }, count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, dayOfWeek: '$_id', count: 1 } },
+    ]) as { dayOfWeek: number; count: number }[];
+
+    // $dayOfWeek: 1=Sun … 7=Sat; fill missing days with 0
+    const countMap = new Map(rows.map((r) => [r.dayOfWeek, r.count]));
+    return Array.from({ length: 7 }, (_, i) => ({
+      day:   DAY_NAMES[i],
+      count: countMap.get(i + 1) ?? 0,
+    }));
   }
 }
 

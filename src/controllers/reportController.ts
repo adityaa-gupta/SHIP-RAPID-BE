@@ -61,14 +61,36 @@ export const getClientStatusBreakdown = async (_req: Request, res: Response): Pr
   } catch (e) { handle('getClientStatusBreakdown')(e, res); }
 };
 
-export const getOrdersPerClientOverTime = async (req: Request, res: Response): Promise<void> => {
+export const getDeliveryRateTrend = async (req: Request, res: Response): Promise<void> => {
   try {
     const { from, to } = parseDateRange(req.query as Record<string, string>);
     const groupBy = reportService.resolveGroupBy(from, to, req.query.groupBy as string);
-    const limit   = Math.min(10, Math.max(1, parseInt((req.query.limit as string) ?? '5', 10)));
-    const data    = await reportService.getOrdersPerClientOverTime(
-      from, to, groupBy, resolveClientId(req.query.clientId as string), limit,
-    );
-    successResponse(res, { groupBy, ...data });
-  } catch (e) { handle('getOrdersPerClientOverTime')(e, res); }
+    const series  = await reportService.getDeliveryRateTrend(from, to, groupBy, resolveClientId(req.query.clientId as string));
+    successResponse(res, { groupBy, series });
+  } catch (e) { handle('getDeliveryRateTrend')(e, res); }
+};
+
+export const getStatePerformance = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { from, to } = parseDateRange(req.query as Record<string, string>);
+    const limit = Math.min(20, Math.max(1, parseInt((req.query.limit as string) ?? '15', 10)));
+    const data  = await reportService.getStatePerformance(from, to, resolveClientId(req.query.clientId as string), limit);
+    successResponse(res, data);
+  } catch (e) { handle('getStatePerformance')(e, res); }
+};
+
+export const getStatusFunnel = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { from, to } = parseDateRange(req.query as Record<string, string>);
+    const data = await reportService.getStatusFunnel(from, to, resolveClientId(req.query.clientId as string));
+    successResponse(res, data);
+  } catch (e) { handle('getStatusFunnel')(e, res); }
+};
+
+export const getWeeklyPattern = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { from, to } = parseDateRange(req.query as Record<string, string>);
+    const data = await reportService.getWeeklyPattern(from, to, resolveClientId(req.query.clientId as string));
+    successResponse(res, data);
+  } catch (e) { handle('getWeeklyPattern')(e, res); }
 };
