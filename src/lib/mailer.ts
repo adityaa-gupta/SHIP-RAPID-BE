@@ -2,19 +2,27 @@ import nodemailer from 'nodemailer';
 
 const transporter = nodemailer.createTransport({
   host: 'smtp.gmail.com',
-  port: 465,
-  secure: true,
+  port: 587,
+  secure: false,
+  requireTLS: true,
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  pool: true,
+  maxConnections: 3,
+  maxMessages: 100,
   connectionTimeout: 10_000,
   greetingTimeout:   10_000,
-  socketTimeout:     15_000,
-  logger: true,
-  debug:  true,
+  socketTimeout:     20_000,
+  tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
 });
 
-transporter.verify()
-  .then(() => console.log('[mailer] ready'))
-  .catch((err) => console.error('[mailer] verify failed', err));
+export const initMailer = async () => {
+  try {
+    await transporter.verify();
+    console.log('[mailer] SMTP ready');
+  } catch (err) {
+    console.error('[mailer] SMTP not ready', err);
+  }
+};
 
 export const sendMail = async ({
   to,

@@ -13,6 +13,7 @@ import clientRoutes from './routes/clientRoutes';
 import auditLogRoutes from './routes/auditLogRoutes';
 import { orderRouter, adminOrderRouter } from './routes/orderRoutes';
 import loggerMiddleware from './middlewares/loggerMiddleware';
+import { initMailer } from './lib/mailer';
 
 const app = express();
 const PORT = process.env.PORT ?? 4000;
@@ -37,6 +38,7 @@ mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
     console.log('Connected to MongoDB');
+    initMailer();
     app.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });
