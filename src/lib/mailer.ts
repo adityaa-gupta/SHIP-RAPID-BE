@@ -1,6 +1,4 @@
-import { Resend } from 'resend';
-
-const resend = new Resend(process.env.RESEND_API_KEY);
+import axios from 'axios';
 
 export const sendMail = async ({
   to,
@@ -11,8 +9,20 @@ export const sendMail = async ({
   subject: string;
   html: string;
 }): Promise<void> => {
-  const from = process.env.SMTP_FROM || 'Shiplane <onboarding@resend.dev>';
-  const { data, error } = await resend.emails.send({ from, to, subject, html });
-  if (error) throw new Error(error.message);
-  console.log(`[mailer] sent to=${to} subject="${subject}" id=${data?.id}`);
+  const res = await axios.post(
+    'https://api.brevo.com/v3/smtp/email',
+    {
+      sender: { name: 'Shiplane', email: process.env.SMTP_USER },
+      to: [{ email: to }],
+      subject,
+      htmlContent: html,
+    },
+    {
+      headers: {
+        'api-key': process.env.BREVO_API_KEY,
+        'Content-Type': 'application/json',
+      },
+    },
+  );
+  console.log(`[mailer] sent to=${to} subject="${subject}" messageId=${res.data.messageId}`);
 };
