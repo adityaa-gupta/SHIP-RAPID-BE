@@ -1,4 +1,7 @@
 import nodemailer from 'nodemailer';
+import dns from 'node:dns';
+
+dns.setDefaultResultOrder('ipv4first');
 
 const transporter = nodemailer.createTransport({
   host: 'smtp.gmail.com',
@@ -6,14 +9,11 @@ const transporter = nodemailer.createTransport({
   secure: false,
   requireTLS: true,
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  pool: true,
-  maxConnections: 3,
-  maxMessages: 100,
+  family: 4,
   connectionTimeout: 10_000,
   greetingTimeout:   10_000,
   socketTimeout:     20_000,
-  tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
-});
+} as nodemailer.TransportOptions);
 
 export const initMailer = async () => {
   try {
