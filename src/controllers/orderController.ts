@@ -106,6 +106,18 @@ export const adminListOrders = async (req: Request, res: Response): Promise<void
   }
 };
 
+export const adminExportOrders = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const csv = await orderService.exportAllOrders(req.query as Record<string, string>);
+    const date = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="orders-${date}.csv"`);
+    res.send(csv);
+  } catch (error) {
+    handleError(res, error, 'adminExportOrders');
+  }
+};
+
 export const adminCreateOrder = async (req: Request, res: Response): Promise<void> => {
   const parsed = adminCreateOrderSchema.safeParse(req.body);
   if (!parsed.success) {

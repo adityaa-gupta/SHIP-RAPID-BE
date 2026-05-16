@@ -52,3 +52,15 @@ export const resendInvite = async (req: Request, res: Response): Promise<void> =
     handleError(res, error, 'resendInvite');
   }
 };
+
+export const exportClients = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const csv = await clientService.exportClients(req.query as Record<string, string>);
+    const date = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="clients-${date}.csv"`);
+    res.send(csv);
+  } catch (error) {
+    handleError(res, error, 'exportClients');
+  }
+};

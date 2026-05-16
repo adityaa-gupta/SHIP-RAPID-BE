@@ -8,6 +8,7 @@ import { STATUS } from '../constants/status';
 import { AUDIT_ACTIONS } from '../constants/auditActions';
 import { sendMail } from '../lib/mailer';
 import { templates } from '../lib/emailTemplates';
+import { toCsv } from '../lib/csvHelper';
 
 interface PublicClient {
   id: string;
@@ -118,6 +119,30 @@ class ClientService {
     sendMail({ to: user.email, subject, html }).catch((e) =>
       console.error('resend invite mail failed:', e.message),
     );
+  }
+
+  async exportClients(query: Record<string, string>): Promise<string> {
+    const filter: Record<string, unknown> = { role: ROLES.END_CLIENT, deletedAt: null };
+    if (query.status) filter.status = query.status;
+    if (query.search) {
+      filter.$or = [
+        { name:  { $regex: query.search, $options: 'i' } },
+        { email: { $regex: query.search, $options: 'i' } },
+      ];
+    }
+
+    const users = await User.find(filter).sort({ createdAt: -1 }).limit(10_000);
+
+    const headers = ['Name', 'Email', 'Status', 'Delivery Type', 'Joined Date'];
+    const rows = users.map((u) => [
+      u.name ?? '',
+      u.email,
+      u.status,
+      u.deliveryType,
+      u.createdAt.toISOString().slice(0, 10),
+    ]);
+
+    return toCsv(headers, rows);
   }
 
   async getClientById(clientId: string): Promise<PublicClient> {

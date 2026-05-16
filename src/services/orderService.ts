@@ -3,6 +3,7 @@ import { Order, IOrder } from '../models/orderModel';
 import { User } from '../models/userModel';
 import { AppError } from '../lib/AppError';
 import { ROLES } from '../constants/roles';
+import { toCsv } from '../lib/csvHelper';
 import { CreateOrderInput, AdminCreateOrderInput, BulkOrderRow } from '../validators/orderValidator';
 
 const generateOrderNumber = async (): Promise<string> => {
@@ -139,6 +140,61 @@ class OrderService {
       })),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  async exportAllOrders(query: Record<string, string>): Promise<string> {
+    const filter: Record<string, unknown> = { deletedAt: null };
+    if (query.status)      filter.status      = query.status;
+    if (query.paymentMode) filter.paymentMode = query.paymentMode;
+    if (query.endClientId) filter.endClientId = new mongoose.Types.ObjectId(query.endClientId);
+
+    const amountFilter: Record<string, number> = {};
+    if (query.minAmount) amountFilter.$gte = Number(query.minAmount);
+    if (query.maxAmount) amountFilter.$lte = Number(query.maxAmount);
+    if (Object.keys(amountFilter).length) filter.orderAmount = amountFilter;
+
+    const dateFilter: Record<string, Date> = {};
+    if (query.fromDate) dateFilter.$gte = new Date(query.fromDate);
+    if (query.toDate) { const d = new Date(query.toDate); d.setHours(23, 59, 59, 999); dateFilter.$lte = d; }
+    if (Object.keys(dateFilter).length) filter.createdAt = dateFilter;
+
+    const orders = await Order.find(filter)
+      .populate('endClientId', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(10_000);
+
+    const headers = [
+      'Order #', 'Client Name', 'Client Email',
+      'Recipient Name', 'Recipient Phone',
+      'Address Line 1', 'Address Line 2', 'City', 'State', 'Pincode',
+      'Weight (g)', 'Order Amount (₹)', 'COD Amount (₹)', 'Payment Mode',
+      'Status', 'Source', 'Date',
+    ];
+
+    const rows = orders.map((o) => {
+      const client = o.endClientId as unknown as { name?: string; email?: string };
+      return [
+        o.orderNumber,
+        client?.name ?? '',
+        client?.email ?? '',
+        o.recipient.name,
+        o.recipient.phone,
+        o.recipient.address.line1,
+        o.recipient.address.line2 ?? '',
+        o.recipient.address.city,
+        o.recipient.address.state,
+        o.recipient.address.pincode,
+        o.package.weightGrams,
+        o.orderAmount,
+        o.codAmount,
+        o.paymentMode,
+        o.status,
+        o.placedByAdmin ? 'Admin' : 'Client',
+        o.createdAt.toISOString().slice(0, 10),
+      ];
+    });
+
+    return toCsv(headers, rows);
   }
 
   async getOrderById(orderId: string, endClientId?: string) {

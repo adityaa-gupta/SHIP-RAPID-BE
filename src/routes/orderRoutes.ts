@@ -9,6 +9,7 @@ import {
   adminListOrders,
   adminCreateOrder,
   adminGetOrder,
+  adminExportOrders,
   bulkCreateOrders,
   adminBulkCreateOrders,
 } from '../controllers/orderController';
@@ -40,6 +41,7 @@ orderRouter.get('/:id', getMyOrder);
 // Admin routes
 export const adminOrderRouter = Router();
 adminOrderRouter.use(requireAuth, requireRole(ROLES.ADMIN));
+adminOrderRouter.get('/export', adminExportOrders);
 adminOrderRouter.get('/', adminListOrders);
 adminOrderRouter.post('/', adminCreateOrder);
 adminOrderRouter.post('/bulk', upload.single('file'), adminBulkCreateOrders);
