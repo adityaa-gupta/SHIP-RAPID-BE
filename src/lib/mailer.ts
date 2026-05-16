@@ -11,7 +11,6 @@ const transporter = nodemailer.createTransport({
   connectionTimeout: 10_000,
   greetingTimeout:   10_000,
   socketTimeout:     20_000,
-  // @ts-expect-error nodemailer accepts this but typings lag
   lookup: (hostname: string, _opts: unknown, cb: any) =>
     dns.lookup(hostname, { family: 4 }, cb),
 } as nodemailer.TransportOptions);
