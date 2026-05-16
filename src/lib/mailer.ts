@@ -1,17 +1,6 @@
-import nodemailer from "nodemailer";
+import { Resend } from 'resend';
 
-const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 587,
-  secure: false, // STARTTLS
-  connectionTimeout: 10_000,
-  greetingTimeout: 10_000,
-  socketTimeout:   15_000,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const sendMail = async ({
   to,
@@ -22,11 +11,8 @@ export const sendMail = async ({
   subject: string;
   html: string;
 }): Promise<void> => {
-  const info = await transporter.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to,
-    subject,
-    html,
-  });
-  console.log(`[mailer] sent to=${to} subject="${subject}" messageId=${info.messageId}`);
+  const from = process.env.SMTP_FROM || 'Shiplane <onboarding@resend.dev>';
+  const { data, error } = await resend.emails.send({ from, to, subject, html });
+  if (error) throw new Error(error.message);
+  console.log(`[mailer] sent to=${to} subject="${subject}" id=${data?.id}`);
 };
