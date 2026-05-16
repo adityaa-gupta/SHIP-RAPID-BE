@@ -20,11 +20,16 @@ export const sendMail = async ({
   html: string;
 }): Promise<void> => {
   console.log(`[mailer] attempting send to=${to} from=${process.env.SMTP_USER}`);
-  const info = await transporter.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to,
-    subject,
-    html,
-  });
-  console.log(`[mailer] sent to=${to} messageId=${info.messageId}`);
+  try {
+    const info = await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject,
+      html,
+    });
+    console.log(`[mailer] sent to=${to} messageId=${info.messageId}`);
+  } catch (err) {
+    console.error('[mailer] FAILED', err);
+    throw err;
+  }
 };
