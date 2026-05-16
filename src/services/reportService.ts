@@ -249,6 +249,21 @@ class ReportService {
       .map((s) => ({ status: s, count: countMap.get(s)! }));
   }
 
+  async getAdminVsClient(from: Date, to: Date, groupBy: GroupBy, clientId?: string) {
+    return Order.aggregate([
+      { $match: orderMatch(from, to, clientId) },
+      {
+        $group: {
+          _id:        dateGroupExpr('createdAt', groupBy),
+          byClient:   { $sum: { $cond: ['$placedByAdmin', 0, 1] } },
+          byAdmin:    { $sum: { $cond: ['$placedByAdmin', 1, 0] } },
+        },
+      },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, date: '$_id', byClient: 1, byAdmin: 1 } },
+    ]);
+  }
+
   async getWeeklyPattern(from: Date, to: Date, clientId?: string) {
     const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 

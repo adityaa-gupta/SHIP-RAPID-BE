@@ -11,6 +11,7 @@ import {
   getStatePerformance,
   getStatusFunnel,
   getWeeklyPattern,
+  getAdminVsClient,
 } from '../controllers/reportController';
 
 const router = Router();
@@ -25,5 +26,6 @@ router.get('/delivery-rate-trend',    getDeliveryRateTrend);
 router.get('/state-performance',      getStatePerformance);
 router.get('/status-funnel',          getStatusFunnel);
 router.get('/weekly-pattern',         getWeeklyPattern);
+router.get('/admin-vs-client',        getAdminVsClient);
 
 export default router;

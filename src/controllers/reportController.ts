@@ -87,6 +87,15 @@ export const getStatusFunnel = async (req: Request, res: Response): Promise<void
   } catch (e) { handle('getStatusFunnel')(e, res); }
 };
 
+export const getAdminVsClient = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { from, to } = parseDateRange(req.query as Record<string, string>);
+    const groupBy = reportService.resolveGroupBy(from, to, req.query.groupBy as string);
+    const series  = await reportService.getAdminVsClient(from, to, groupBy, resolveClientId(req.query.clientId as string));
+    successResponse(res, { groupBy, series });
+  } catch (e) { handle('getAdminVsClient')(e, res); }
+};
+
 export const getWeeklyPattern = async (req: Request, res: Response): Promise<void> => {
   try {
     const { from, to } = parseDateRange(req.query as Record<string, string>);
