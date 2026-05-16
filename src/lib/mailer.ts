@@ -3,7 +3,10 @@ import nodemailer from "nodemailer";
 const transporter = nodemailer.createTransport({
   host: "smtp.gmail.com",
   port: 587,
-  secure: false, // STARTTLS — port 587 is less likely to be blocked by hosting providers
+  secure: false, // STARTTLS
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout:   15_000,
   auth: {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
