@@ -56,7 +56,7 @@ class ClientService {
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${plainToken}`;
     const { subject, html } = templates.clientInvite(name, inviteUrl);
     sendMail({ to: email, subject, html }).catch((e) =>
-      console.error('client invite mail failed:', e.message),
+      console.error('[mailer] client invite failed:', e),
     );
 
     return toPublicClient(user);
