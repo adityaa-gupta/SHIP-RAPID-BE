@@ -1,7 +1,8 @@
 import dns from 'node:dns';
 import nodemailer from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 
-const transporter = nodemailer.createTransport({
+const options: SMTPTransport.Options = {
   host: 'smtp.gmail.com',
   port: 587,
   secure: false,
@@ -11,9 +12,13 @@ const transporter = nodemailer.createTransport({
   connectionTimeout: 10_000,
   greetingTimeout:   10_000,
   socketTimeout:     20_000,
-  lookup: (hostname: string, _opts: unknown, cb: any) =>
-    dns.lookup(hostname, { family: 4 }, cb),
-} as nodemailer.TransportOptions);
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(options as any).lookup = (hostname: string, _opts: unknown, cb: any) =>
+  dns.lookup(hostname, { family: 4 }, cb);
+
+const transporter = nodemailer.createTransport(options);
 
 export const initMailer = async () => {
   try {
