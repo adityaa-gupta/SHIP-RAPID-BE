@@ -1,4 +1,14 @@
-import axios from 'axios';
+import nodemailer from 'nodemailer';
+
+const transporter = nodemailer.createTransport({
+  host: 'smtp.gmail.com',
+  port: 465,
+  secure: true,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+});
 
 export const sendMail = async ({
   to,
@@ -9,20 +19,12 @@ export const sendMail = async ({
   subject: string;
   html: string;
 }): Promise<void> => {
-  const res = await axios.post(
-    'https://api.brevo.com/v3/smtp/email',
-    {
-      sender: { name: 'Shiplane', email: process.env.SMTP_USER },
-      to: [{ email: to }],
-      subject,
-      htmlContent: html,
-    },
-    {
-      headers: {
-        'api-key': process.env.BREVO_API_KEY,
-        'Content-Type': 'application/json',
-      },
-    },
-  );
-  console.log(`[mailer] sent to=${to} subject="${subject}" messageId=${res.data.messageId}`);
+  console.log(`[mailer] attempting send to=${to} from=${process.env.SMTP_USER}`);
+  const info = await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to,
+    subject,
+    html,
+  });
+  console.log(`[mailer] sent to=${to} messageId=${info.messageId}`);
 };
