@@ -3,134 +3,155 @@ interface EmailTemplate {
   html: string;
 }
 
+// Shared card layout — orange header, white body, gray footer
+function baseLayout(accentColor: string, heading: string, body: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#F5F5F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <div style="padding:40px 16px">
+    <div style="max-width:560px;margin:0 auto">
+
+      <!-- Header -->
+      <div style="background:#E8920A;border-radius:12px 12px 0 0;padding:24px 32px;text-align:center">
+        <div style="font-size:22px;font-weight:700;color:#fff;letter-spacing:-0.3px">ShipRapid</div>
+        <div style="margin:4px 0 0;font-size:11px;color:rgba(255,255,255,0.7);letter-spacing:2px;text-transform:uppercase">Logistics OS</div>
+      </div>
+
+      <!-- Card body -->
+      <div style="background:#ffffff;border-radius:0 0 12px 12px;border:1px solid #E5E7EB;border-top:none;padding:36px 32px">
+        <h1 style="margin:0 0 20px;font-size:20px;font-weight:600;color:${accentColor};line-height:1.3">${heading}</h1>
+        ${body}
+        <div style="border-top:1px solid #F3F4F6;margin:28px 0 16px"></div>
+        <p style="margin:0;font-size:13px;color:#6B7280">— Team ShipRapid</p>
+      </div>
+
+      <!-- Footer -->
+      <p style="text-align:center;margin:20px 0 0;font-size:12px;color:#9CA3AF;line-height:1.6">
+        © 2026 ShipRapid · Logistics OS<br>
+        You received this email because you have an account on ShipRapid.
+      </p>
+
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+// Reusable CTA button
+function ctaButton(href: string, label: string): string {
+  return `
+    <div style="text-align:center;margin:28px 0">
+      <a href="${href}"
+         style="display:inline-block;background:#E8920A;color:#ffffff;padding:13px 36px;border-radius:8px;text-decoration:none;font-size:15px;font-weight:600;letter-spacing:0.2px">
+        ${label}
+      </a>
+    </div>`;
+}
+
+// Reusable callout block
+function callout(color: string, bg: string, label: string, message: string): string {
+  return `
+    <div style="background:${bg};border-left:4px solid ${color};border-radius:0 6px 6px 0;padding:12px 16px;margin:16px 0">
+      <strong style="color:${color}">${label}:</strong>
+      <span style="color:#374151"> ${message}</span>
+    </div>`;
+}
+
+// Body text helper
+function p(text: string): string {
+  return `<p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.65">${text}</p>`;
+}
+
 export const templates = {
   userRegistered: (): EmailTemplate => ({
-    subject: 'Welcome to Shiplane — Complete your KYC to get started',
-    html: `
-      <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px;color:#111827">
-        <h2 style="color:#4F46E5;margin-bottom:8px">Welcome to Shiplane</h2>
-        <p>Your account has been created successfully.</p>
-        <p>To start placing orders, please complete your <strong>KYC verification</strong>.
-        Log in and go to <em>KYC Verification</em> in your dashboard.</p>
-        <p>Our team reviews submissions within 24 hours.</p>
-        <p style="margin-top:32px;color:#6B7280;font-size:14px">— Team Shiplane</p>
-      </div>
-    `,
+    subject: 'Welcome to ShipRapid — Complete your KYC to get started',
+    html: baseLayout(
+      '#E8920A',
+      'Welcome to ShipRapid',
+      `
+        ${p('Your account has been created successfully. We\'re glad to have you on board.')}
+        ${p('To start placing shipment orders, please complete your <strong>KYC verification</strong>. Log in to your dashboard and go to <em>KYC Verification</em> in the sidebar.')}
+        ${callout('#D97706', '#FFFBEB', 'Next step', 'Submit your KYC documents. Our team reviews submissions within 24 hours.')}
+      `,
+    ),
   }),
 
   kycApproved: (name: string): EmailTemplate => ({
-    subject: 'Your KYC is approved — You can now place orders',
-    html: `
-      <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px;color:#111827">
-        <h2 style="color:#059669;margin-bottom:8px">KYC Approved ✓</h2>
-        <p>Hi ${name},</p>
-        <p>Your KYC has been verified and your account is now <strong>active</strong>.</p>
-        <p>You can log in and start placing shipment orders right away.</p>
-        <p style="margin-top:32px;color:#6B7280;font-size:14px">— Team Shiplane</p>
-      </div>
-    `,
+    subject: 'KYC approved — Your ShipRapid account is now active',
+    html: baseLayout(
+      '#059669',
+      'KYC Approved ✓',
+      `
+        ${p(`Hi ${name},`)}
+        ${p('Great news! Your KYC has been verified and your account is now <strong>active</strong>.')}
+        ${callout('#059669', '#F0FDF4', 'You can now', 'Log in and start creating shipment orders right away.')}
+        ${p('If you have any questions, reply to this email and we\'ll be happy to help.')}
+      `,
+    ),
   }),
 
   kycRejected: (name: string, reviewNote: string): EmailTemplate => ({
     subject: 'Action required — Your KYC submission needs correction',
-    html: `
-      <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px;color:#111827">
-        <h2 style="color:#DC2626;margin-bottom:8px">KYC Rejected</h2>
-        <p>Hi ${name},</p>
-        <p>Unfortunately we were unable to approve your KYC submission.</p>
-        <div style="background:#FEF2F2;border-left:4px solid #DC2626;padding:12px 16px;border-radius:4px;margin:16px 0">
-          <strong>Reason:</strong> ${reviewNote}
-        </div>
-        <p>Please log in, update your details and documents, and resubmit.
-        Our team will review your updated submission within 24 hours.</p>
-        <p style="margin-top:32px;color:#6B7280;font-size:14px">— Team Shiplane</p>
-      </div>
-    `,
-  }),
-
-  forgotPassword: (name: string, resetUrl: string): EmailTemplate => ({
-    subject: 'Reset your Shiplane password',
-    html: `
-      <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px;color:#111827">
-        <h2 style="color:#4F46E5;margin-bottom:8px">Reset your password</h2>
-        <p>Hi ${name || 'there'},</p>
-        <p>We received a request to reset the password for your Shiplane account.</p>
-        <p>Click the button below to set a new password. This link expires in <strong>30 minutes</strong>.</p>
-        <div style="text-align:center;margin:32px 0">
-          <a href="${resetUrl}" style="background:#4F46E5;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block">
-            Reset Password
-          </a>
-        </div>
-        <p style="font-size:13px;color:#6B7280">If you didn't request a password reset, you can safely ignore this email. Your password will not change.</p>
-        <p style="font-size:12px;color:#9CA3AF;word-break:break-all">Or copy this link: ${resetUrl}</p>
-        <p style="margin-top:32px;color:#6B7280;font-size:14px">— Team Shiplane</p>
-      </div>
-    `,
-  }),
-
-  clientInvite: (name: string, inviteUrl: string): EmailTemplate => ({
-    subject: "You've been invited to Shiplane — Set up your account",
-    html: `
-      <div style="font-family:sans-serif;background:#F5F5F5;padding:40px 16px;min-height:100%">
-        <div style="max-width:560px;margin:auto">
-
-          <!-- Header -->
-          <div style="background:#E8920A;border-radius:12px 12px 0 0;padding:28px 32px;text-align:center">
-            <span style="font-size:22px;font-weight:700;color:#fff;letter-spacing:-0.3px">Shiplane</span>
-            <p style="margin:4px 0 0;font-size:12px;color:rgba(255,255,255,0.75);letter-spacing:1px;text-transform:uppercase">Logistics OS</p>
-          </div>
-
-          <!-- Body -->
-          <div style="background:#fff;border-radius:0 0 12px 12px;padding:36px 32px;border:1px solid #E5E7EB;border-top:none">
-            <h1 style="margin:0 0 8px;font-size:20px;font-weight:600;color:#111827">You're invited to Shiplane</h1>
-            <p style="margin:0 0 20px;font-size:14px;color:#6B7280">Hi ${name},</p>
-
-            <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6">
-              Your account has been created on <strong style="color:#111827">Shiplane</strong>, a logistics management platform. Click the button below to set your password and get started.
-            </p>
-
-            <!-- CTA -->
-            <div style="text-align:center;margin:32px 0">
-              <a href="${inviteUrl}"
-                style="display:inline-block;background:#E8920A;color:#fff;padding:14px 36px;border-radius:8px;text-decoration:none;font-size:15px;font-weight:600;letter-spacing:0.2px">
-                Set My Password
-              </a>
-            </div>
-
-            <!-- Divider -->
-            <div style="border-top:1px solid #F3F4F6;margin:24px 0"></div>
-
-            <p style="margin:0 0 8px;font-size:13px;color:#6B7280;line-height:1.6">
-              This link expires in <strong style="color:#374151">48 hours</strong>. If you didn't expect this invite, you can safely ignore this email — your account will remain inactive.
-            </p>
-            <p style="margin:0;font-size:12px;color:#9CA3AF;word-break:break-all">
-              Or copy this link: <a href="${inviteUrl}" style="color:#E8920A">${inviteUrl}</a>
-            </p>
-          </div>
-
-          <!-- Footer -->
-          <p style="text-align:center;margin:20px 0 0;font-size:12px;color:#9CA3AF">
-            © 2026 Shiplane · Logistics OS &nbsp;|&nbsp; You received this because an admin invited you.
-          </p>
-
-        </div>
-      </div>
-    `,
+    html: baseLayout(
+      '#DC2626',
+      'KYC Submission Rejected',
+      `
+        ${p(`Hi ${name},`)}
+        ${p('Unfortunately we were unable to approve your KYC submission at this time.')}
+        ${callout('#DC2626', '#FEF2F2', 'Reason', reviewNote)}
+        ${p('Please log in, update your details and documents, and resubmit. Our team will review your updated submission within 24 hours.')}
+        ${p('If you believe this is an error or need assistance, simply reply to this email.')}
+      `,
+    ),
   }),
 
   kycOnHold: (name: string, reviewNote: string): EmailTemplate => ({
-    subject: 'Your KYC is under further review',
-    html: `
-      <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:32px;color:#111827">
-        <h2 style="color:#D97706;margin-bottom:8px">KYC On Hold</h2>
-        <p>Hi ${name},</p>
-        <p>Your KYC submission is currently on hold while we verify some details.</p>
-        <div style="background:#FFFBEB;border-left:4px solid #D97706;padding:12px 16px;border-radius:4px;margin:16px 0">
-          <strong>Note from our team:</strong> ${reviewNote}
-        </div>
-        <p>We'll update you once the review is complete. If you have questions, reply to this email.</p>
-        <p style="margin-top:32px;color:#6B7280;font-size:14px">— Team Shiplane</p>
-      </div>
-    `,
+    subject: 'Your KYC is under further review — ShipRapid',
+    html: baseLayout(
+      '#D97706',
+      'KYC Submission On Hold',
+      `
+        ${p(`Hi ${name},`)}
+        ${p('Your KYC submission is currently on hold while we verify some additional details.')}
+        ${callout('#D97706', '#FFFBEB', 'Note from our team', reviewNote)}
+        ${p('We\'ll send you another email once the review is complete. If you have questions or want to provide more information, simply reply to this email.')}
+      `,
+    ),
+  }),
+
+  forgotPassword: (name: string, resetUrl: string): EmailTemplate => ({
+    subject: 'Reset your ShipRapid password',
+    html: baseLayout(
+      '#E8920A',
+      'Reset your password',
+      `
+        ${p(`Hi ${name || 'there'},`)}
+        ${p('We received a request to reset the password for your ShipRapid account. Click the button below to set a new password.')}
+        ${p('<strong>This link expires in 30 minutes.</strong>')}
+        ${ctaButton(resetUrl, 'Reset Password')}
+        ${p('<span style="font-size:13px;color:#6B7280">If you didn\'t request a password reset, you can safely ignore this email — your password will not change.</span>')}
+        <p style="margin:12px 0 0;font-size:12px;color:#9CA3AF;word-break:break-all">
+          Or copy this link: <a href="${resetUrl}" style="color:#E8920A">${resetUrl}</a>
+        </p>
+      `,
+    ),
+  }),
+
+  clientInvite: (name: string, inviteUrl: string): EmailTemplate => ({
+    subject: "You've been invited to ShipRapid — Set up your account",
+    html: baseLayout(
+      '#E8920A',
+      "You're invited to ShipRapid",
+      `
+        ${p(`Hi ${name},`)}
+        ${p('Your account has been created on <strong>ShipRapid</strong>, a multi-carrier logistics management platform. Click the button below to set your password and get started.')}
+        ${ctaButton(inviteUrl, 'Set My Password')}
+        ${p('<span style="font-size:13px;color:#6B7280">This link expires in <strong style="color:#374151">48 hours</strong>. If you didn\'t expect this invite, you can safely ignore this email — your account will remain inactive.</span>')}
+        <p style="margin:8px 0 0;font-size:12px;color:#9CA3AF;word-break:break-all">
+          Or copy this link: <a href="${inviteUrl}" style="color:#E8920A">${inviteUrl}</a>
+        </p>
+      `,
+    ),
   }),
 };
