@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { User, IUser } from '../models/userModel';
+import { Kyc } from '../models/kycModel';
 import { AuditLog } from '../models/auditLogModel';
 import { AppError } from '../lib/AppError';
 import { ROLES } from '../constants/roles';
@@ -17,15 +18,17 @@ interface PublicClient {
   status: string;
   deliveryType: string;
   createdAt: Date;
+  kycStatus: string | null;
 }
 
-const toPublicClient = (user: IUser): PublicClient => ({
+const toPublicClient = (user: IUser, kycStatus: string | null = null): PublicClient => ({
   id: String(user._id),
   email: user.email,
   name: user.name ?? null,
   status: user.status,
   deliveryType: user.deliveryType,
   createdAt: user.createdAt,
+  kycStatus,
 });
 
 class ClientService {
@@ -91,8 +94,13 @@ class ClientService {
       User.countDocuments(baseFilter),
     ]);
 
+    const userIds = users.map((u) => u._id);
+    const kycRecords = await Kyc.find({ endClientId: { $in: userIds }, deletedAt: null }).select('endClientId status');
+    const kycMap: Record<string, string> = {};
+    for (const k of kycRecords) kycMap[String(k.endClientId)] = k.status;
+
     return {
-      data: users.map(toPublicClient),
+      data: users.map((u) => toPublicClient(u, kycMap[String(u._id)] ?? null)),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -158,7 +166,8 @@ class ClientService {
   async getClientById(clientId: string): Promise<PublicClient> {
     const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
     if (!user) throw AppError.notFound('Client');
-    return toPublicClient(user);
+    const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
+    return toPublicClient(user, kyc?.status ?? null);
   }
 
   async updateDeliveryType(clientId: string, adminId: string, deliveryType: 'manual' | 'auto'): Promise<PublicClient> {
@@ -176,7 +185,8 @@ class ClientService {
       details: { deliveryType },
     });
 
-    return toPublicClient(user);
+    const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
+    return toPublicClient(user, kyc?.status ?? null);
   }
 }
 
