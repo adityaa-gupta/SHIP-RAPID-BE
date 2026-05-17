@@ -111,8 +111,19 @@ class OrderService {
 
     const filter: Record<string, unknown> = { deletedAt: null };
     if (query.status)      filter.status      = query.status;
-    if (query.paymentMode) filter.paymentMode = query.paymentMode;
+    if (query.paymentMode) {
+      const modes = query.paymentMode.split(',').filter(Boolean);
+      if (modes.length === 1) filter.paymentMode = modes[0];
+      else if (modes.length > 1) filter.paymentMode = { $in: modes };
+    }
     if (query.endClientId) filter.endClientId = new mongoose.Types.ObjectId(query.endClientId);
+    if (query.source) {
+      const sources = query.source.split(',').filter(Boolean);
+      if (sources.length === 1) {
+        if (sources[0] === 'admin')  filter.placedByAdmin = true;
+        if (sources[0] === 'client') filter.placedByAdmin = false;
+      }
+    }
 
     const amountFilter: Record<string, number> = {};
     if (query.minAmount) amountFilter.$gte = Number(query.minAmount);
@@ -145,8 +156,19 @@ class OrderService {
   async exportAllOrders(query: Record<string, string>): Promise<string> {
     const filter: Record<string, unknown> = { deletedAt: null };
     if (query.status)      filter.status      = query.status;
-    if (query.paymentMode) filter.paymentMode = query.paymentMode;
+    if (query.paymentMode) {
+      const modes = query.paymentMode.split(',').filter(Boolean);
+      if (modes.length === 1) filter.paymentMode = modes[0];
+      else if (modes.length > 1) filter.paymentMode = { $in: modes };
+    }
     if (query.endClientId) filter.endClientId = new mongoose.Types.ObjectId(query.endClientId);
+    if (query.source) {
+      const sources = query.source.split(',').filter(Boolean);
+      if (sources.length === 1) {
+        if (sources[0] === 'admin')  filter.placedByAdmin = true;
+        if (sources[0] === 'client') filter.placedByAdmin = false;
+      }
+    }
 
     const amountFilter: Record<string, number> = {};
     if (query.minAmount) amountFilter.$gte = Number(query.minAmount);

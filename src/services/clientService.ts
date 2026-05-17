@@ -74,6 +74,11 @@ class ClientService {
 
     const baseFilter: Record<string, unknown> = { role: ROLES.END_CLIENT, deletedAt: null };
     if (query.status) baseFilter.status = query.status;
+    if (query.deliveryType) {
+      const types = query.deliveryType.split(',').filter(Boolean);
+      if (types.length === 1) baseFilter.deliveryType = types[0];
+      else if (types.length > 1) baseFilter.deliveryType = { $in: types };
+    }
     if (query.search) {
       baseFilter.$or = [
         { name: { $regex: query.search, $options: 'i' } },
@@ -124,6 +129,11 @@ class ClientService {
   async exportClients(query: Record<string, string>): Promise<string> {
     const filter: Record<string, unknown> = { role: ROLES.END_CLIENT, deletedAt: null };
     if (query.status) filter.status = query.status;
+    if (query.deliveryType) {
+      const types = query.deliveryType.split(',').filter(Boolean);
+      if (types.length === 1) filter.deliveryType = types[0];
+      else if (types.length > 1) filter.deliveryType = { $in: types };
+    }
     if (query.search) {
       filter.$or = [
         { name:  { $regex: query.search, $options: 'i' } },

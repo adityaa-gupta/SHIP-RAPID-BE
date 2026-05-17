@@ -18,7 +18,8 @@ import { generateTokens, TokenPayload } from '../helpers/authHelper';
 const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
-  sameSite: 'strict' as const,
+  // 'none' required for cross-origin cookie (Vercel → Render); must pair with secure:true
+  sameSite: (process.env.NODE_ENV === 'production' ? 'none' : 'lax') as 'none' | 'lax',
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 
