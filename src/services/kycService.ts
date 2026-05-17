@@ -286,6 +286,10 @@ export const getKycById = async (kycId: string): Promise<IKyc> => {
   return kyc;
 };
 
+export const getKycByClientId = async (clientId: string): Promise<IKyc | null> => {
+  return Kyc.findOne({ endClientId: clientId, deletedAt: null });
+};
+
 export const reviewKyc = async (
   kycId: string,
   adminId: string,

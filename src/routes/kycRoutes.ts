@@ -8,6 +8,7 @@ import {
   getMyKyc,
   listKyc,
   getKycById,
+  getKycByClientId,
   reviewKyc,
 } from "../controllers/kycController";
 
@@ -32,6 +33,7 @@ router.get("/me", requireAuth, requireRole(ROLES.END_CLIENT), getMyKyc);
 
 // Admin routes
 router.get("/", requireAuth, requireRole(ROLES.ADMIN), listKyc);
+router.get("/by-client/:clientId", requireAuth, requireRole(ROLES.ADMIN), getKycByClientId);
 router.get("/:id", requireAuth, requireRole(ROLES.ADMIN), getKycById);
 router.patch("/:id/review", requireAuth, requireRole(ROLES.ADMIN), reviewKyc);
 

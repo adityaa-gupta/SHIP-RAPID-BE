@@ -102,6 +102,16 @@ export const getKycById = async (
   }
 };
 
+export const getKycByClientId = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const clientId = Array.isArray(req.params.clientId) ? req.params.clientId[0] : req.params.clientId;
+    const kyc = await kycService.getKycByClientId(clientId);
+    successResponse(res, { kyc });
+  } catch (error) {
+    handleError(res, error, "getKycByClientId");
+  }
+};
+
 export const reviewKyc = async (req: Request, res: Response): Promise<void> => {
   const parsed = reviewKycSchema.safeParse(req.body);
   if (!parsed.success) {
