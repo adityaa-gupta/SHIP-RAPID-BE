@@ -79,8 +79,19 @@ class OrderService {
       endClientId: new mongoose.Types.ObjectId(endClientId),
       deletedAt: null,
     };
-    if (query.status)      filter.status      = query.status;
-    if (query.paymentMode) filter.paymentMode = query.paymentMode;
+    if (query.status) filter.status = query.status;
+    if (query.paymentMode) {
+      const modes = query.paymentMode.split(',').filter(Boolean);
+      if (modes.length === 1) filter.paymentMode = modes[0];
+      else if (modes.length > 1) filter.paymentMode = { $in: modes };
+    }
+    if (query.source) {
+      const sources = query.source.split(',').filter(Boolean);
+      if (sources.length === 1) {
+        if (sources[0] === 'admin')  filter.placedByAdmin = true;
+        if (sources[0] === 'client') filter.placedByAdmin = false;
+      }
+    }
 
     const amountFilter: Record<string, number> = {};
     if (query.minAmount) amountFilter.$gte = Number(query.minAmount);
