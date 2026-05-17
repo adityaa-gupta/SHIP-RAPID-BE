@@ -44,6 +44,21 @@ export const getClient = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
+export const updateClientStatus = async (req: Request, res: Response): Promise<void> => {
+  const ALLOWED = ['pending', 'approved', 'rejected', 'on_hold', 'inactive'];
+  const { status } = req.body as { status?: string };
+  if (!status || !ALLOWED.includes(status)) {
+    errorResponse(res, 'VALIDATION_FAILED', `status must be one of: ${ALLOWED.join(', ')}`, null, 400);
+    return;
+  }
+  try {
+    const client = await clientService.updateStatus(req.params.id, req.user!.id, status);
+    successResponse(res, { client });
+  } catch (error) {
+    handleError(res, error, 'updateClientStatus');
+  }
+};
+
 export const updateDeliveryType = async (req: Request, res: Response): Promise<void> => {
   const { deliveryType } = req.body as { deliveryType?: string };
   if (!deliveryType || !['manual', 'auto'].includes(deliveryType)) {
