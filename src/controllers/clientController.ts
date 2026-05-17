@@ -52,7 +52,7 @@ export const updateDeliveryType = async (req: Request, res: Response): Promise<v
   }
   try {
     const client = await clientService.updateDeliveryType(
-      req.params.id,
+      req.params.id as string,
       req.user!.id,
       deliveryType as 'manual' | 'auto',
     );
