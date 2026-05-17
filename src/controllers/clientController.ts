@@ -44,6 +44,24 @@ export const getClient = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
+export const updateDeliveryType = async (req: Request, res: Response): Promise<void> => {
+  const { deliveryType } = req.body as { deliveryType?: string };
+  if (!deliveryType || !['manual', 'auto'].includes(deliveryType)) {
+    errorResponse(res, 'VALIDATION_FAILED', 'deliveryType must be "manual" or "auto"', null, 400);
+    return;
+  }
+  try {
+    const client = await clientService.updateDeliveryType(
+      req.params.id,
+      req.user!.id,
+      deliveryType as 'manual' | 'auto',
+    );
+    successResponse(res, { client });
+  } catch (error) {
+    handleError(res, error, 'updateDeliveryType');
+  }
+};
+
 export const resendInvite = async (req: Request, res: Response): Promise<void> => {
   try {
     await clientService.resendInvite(req.params.id as string, req.user!.id);
