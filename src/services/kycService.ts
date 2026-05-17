@@ -132,12 +132,13 @@ export const submitKyc = async (
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
 
+  // targetId = client user ID so the entry shows up in the per-client activity feed
   AuditLog.create({
     action: AUDIT_ACTIONS.KYC_SUBMITTED,
     performedBy: new mongoose.Types.ObjectId(userId),
-    targetId: kyc._id as mongoose.Types.ObjectId,
-    targetModel: 'Kyc',
-    details: { businessName: body.businessName, businessType },
+    targetId: new mongoose.Types.ObjectId(userId),
+    targetModel: 'User',
+    details: { kycId: String(kyc._id), businessName: body.businessName, businessType },
   }).catch((e) => console.error('kyc submitted audit log failed:', e.message));
 
   return kyc;
@@ -310,10 +311,28 @@ export const reviewKyc = async (
     await User.findByIdAndUpdate(kyc.endClientId, { status: "pending" });
   }
 
+  const actionMap = {
+    approved: AUDIT_ACTIONS.KYC_APPROVED,
+    rejected: AUDIT_ACTIONS.KYC_REJECTED,
+    on_hold:  AUDIT_ACTIONS.KYC_ON_HOLD,
+  } as const;
+
+  AuditLog.create({
+    action: actionMap[payload.status],
+    performedBy: new mongoose.Types.ObjectId(adminId),
+    targetId: kyc.endClientId,   // client user ID — shows in per-client activity feed
+    targetModel: 'User',
+    details: {
+      kycId: String(kyc._id),
+      businessName: kyc.businessName,
+      ...(payload.reviewNote ? { reviewNote: payload.reviewNote } : {}),
+    },
+  }).catch((e) => console.error(`kyc ${payload.status} audit log failed:`, e.message));
+
   const mailMap = {
     approved: () => templates.kycApproved(kyc.name),
     rejected: () => templates.kycRejected(kyc.name, payload.reviewNote ?? ""),
-    on_hold: () => templates.kycOnHold(kyc.name, payload.reviewNote ?? ""),
+    on_hold:  () => templates.kycOnHold(kyc.name, payload.reviewNote ?? ""),
   };
   const { subject, html } = mailMap[payload.status]();
   sendMail({ to: kyc.email, subject, html }).catch((e) =>
