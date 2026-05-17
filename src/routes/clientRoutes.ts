@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middlewares/authMiddleware';
 import { ROLES } from '../constants/roles';
-import { inviteClient, listClients, getClient, resendInvite, exportClients, updateDeliveryType, updateClientStatus } from '../controllers/clientController';
+import { inviteClient, listClients, getClient, resendInvite, exportClients, updateDeliveryType } from '../controllers/clientController';
 
 const router = Router();
 
@@ -10,7 +10,6 @@ router.use(requireAuth, requireRole(ROLES.ADMIN));
 router.post('/invite', inviteClient);
 router.post('/:id/resend-invite', resendInvite);
 router.patch('/:id/delivery-type', updateDeliveryType);
-router.patch('/:id/status', updateClientStatus);
 router.get('/export', exportClients);
 router.get('/', listClients);
 router.get('/:id', getClient);

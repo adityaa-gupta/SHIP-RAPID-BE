@@ -151,24 +151,6 @@ class ClientService {
     return toPublicClient(user);
   }
 
-  async updateStatus(clientId: string, adminId: string, status: string): Promise<PublicClient> {
-    const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
-    if (!user) throw AppError.notFound('Client');
-
-    user.status = status as IUser['status'];
-    await user.save();
-
-    await AuditLog.create({
-      action: AUDIT_ACTIONS.END_CLIENT_STATUS_CHANGED,
-      performedBy: new mongoose.Types.ObjectId(adminId),
-      targetId: user._id as mongoose.Types.ObjectId,
-      targetModel: 'User',
-      details: { status },
-    });
-
-    return toPublicClient(user);
-  }
-
   async updateDeliveryType(clientId: string, adminId: string, deliveryType: 'manual' | 'auto'): Promise<PublicClient> {
     const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
     if (!user) throw AppError.notFound('Client');
