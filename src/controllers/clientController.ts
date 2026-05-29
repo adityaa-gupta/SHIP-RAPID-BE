@@ -3,6 +3,7 @@ import clientService from '../services/clientService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
 import { inviteClientSchema } from '../validators/clientValidator';
 import { AppError } from '../lib/AppError';
+import { DELIVERY_TYPES, type DeliveryType } from '../constants/deliveryTypes';
 
 const handleError = (res: Response, error: unknown, context: string): Response => {
   if (error instanceof AppError) {
@@ -80,5 +81,24 @@ export const exportClients = async (req: Request, res: Response): Promise<void> 
     res.send(csv);
   } catch (error) {
     handleError(res, error, 'exportClients');
+  }
+};
+
+export const assignRateCard = async (req: Request, res: Response): Promise<void> => {
+  const { deliveryType, rateCardId } = req.body as { deliveryType?: string; rateCardId?: string | null };
+  if (!deliveryType || !(DELIVERY_TYPES as readonly string[]).includes(deliveryType)) {
+    errorResponse(res, 'VALIDATION_FAILED', `deliveryType must be one of: ${DELIVERY_TYPES.join(', ')}`, null, 400);
+    return;
+  }
+  try {
+    const client = await clientService.assignRateCard(
+      req.params.id as string,
+      req.user!.id,
+      deliveryType as DeliveryType,
+      rateCardId ?? null,
+    );
+    successResponse(res, { client });
+  } catch (error) {
+    handleError(res, error, 'assignRateCard');
   }
 };

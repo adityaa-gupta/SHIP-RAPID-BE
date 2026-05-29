@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { Request, Response } from 'express';
 import orderService from '../services/orderService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
-import { createOrderSchema, adminCreateOrderSchema, bulkOrderRowSchema } from '../validators/orderValidator';
+import { createOrderSchema, adminCreateOrderSchema, bulkOrderRowSchema, estimateRateSchema } from '../validators/orderValidator';
 import { AppError } from '../lib/AppError';
 
 const MAX_BULK_ROWS = 1000;
@@ -15,19 +15,25 @@ function parseExcelBuffer(buffer: Buffer): Record<string, unknown>[] {
 }
 
 const BULK_FIELD_LABELS: Record<string, string> = {
-  recipient_name:  'Recipient name',
-  recipient_phone: 'Phone number',
-  address_line1:   'Address line 1',
-  address_line2:   'Address line 2',
-  city:            'City',
-  state:           'State',
-  pincode:         'Pincode',
-  weight_grams:    'Weight (grams)',
-  order_type:      'Order type',
-  order_amount:    'Order amount',
-  cod_amount:      'COD amount',
-  description:     'Description',
-  notes:           'Notes',
+  delivery_type:       'Delivery type',
+  pickup_company_name: 'Pickup company name',
+  pickup_phone:        'Pickup phone',
+  pickup_email:        'Pickup email',
+  pickup_line1:        'Pickup address line 1',
+  pickup_city:         'Pickup city',
+  pickup_state:        'Pickup state',
+  pickup_pincode:      'Pickup pincode',
+  recipient_name:      'Consignee name',
+  recipient_phone:     'Consignee phone',
+  address_line1:       'Delivery address line 1',
+  city:                'Delivery city',
+  state:               'Delivery state',
+  pincode:             'Delivery pincode',
+  weight_grams:        'Dead weight (grams)',
+  payment_mode:        'Mode of payment',
+  product_value:       'Product value',
+  cod_amount:          'COD value',
+  description:         'Product description',
 };
 
 function formatBulkError(field: string, message: string): string {
@@ -38,16 +44,19 @@ function formatBulkError(field: string, message: string): string {
     return `${label}: must be a valid number`;
   }
   if (msg.includes('invalid option') || msg.includes('expected one of')) {
-    if (field === 'order_type') return 'Order type: must be "cod" or "prepaid"';
+    if (field === 'payment_mode') return 'Mode of payment: must be "cod" or "prepaid"';
+    if (field === 'delivery_type') return 'Delivery type: must be one of b2b, b2c, sdd, ndd, hyperlocal, international';
     return `${label}: invalid value`;
   }
   if (msg.includes('regex') || msg.includes('invalid_string')) {
-    if (field === 'recipient_phone') return 'Phone number: must be exactly 10 digits';
-    if (field === 'pincode') return 'Pincode: must be exactly 6 digits';
+    if (field === 'recipient_phone') return 'Consignee phone: must be exactly 10 digits';
+    if (field === 'pickup_phone')    return 'Pickup phone: must be exactly 10 digits';
+    if (field === 'pincode')         return 'Delivery pincode: must be exactly 6 digits';
+    if (field === 'pickup_pincode')  return 'Pickup pincode: must be exactly 6 digits';
   }
   if (msg.includes('required') || msg.includes('min(1)') || msg.includes('at least 1')) {
-    if (field === 'weight_grams') return 'Weight (grams): must be at least 1g';
-    if (field === 'order_amount') return 'Order amount: must be greater than 0';
+    if (field === 'weight_grams')  return 'Dead weight: must be at least 1g';
+    if (field === 'product_value') return 'Product value: must be greater than 0';
     return `${label}: this field is required`;
   }
 
@@ -191,6 +200,46 @@ export const bulkCreateOrders = async (req: Request, res: Response): Promise<voi
     }, null, 201);
   } catch (error) {
     handleError(res, error, 'bulkCreateOrders');
+  }
+};
+
+export const getServiceablePincodes = async (req: Request, res: Response): Promise<void> => {
+  const { type, search, limit, context, paymentMode } = req.query as {
+    type?: string; search?: string; limit?: string;
+    context?: 'pickup' | 'delivery';
+    paymentMode?: 'prepaid' | 'cod';
+  };
+  if (!type) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Delivery type is required', null, 400);
+    return;
+  }
+  try {
+    const results = await orderService.searchServiceablePincodes(
+      type,
+      search ?? '',
+      Math.min(Number(limit) || 20, 50),
+      context,
+      paymentMode,
+    );
+    successResponse(res, results);
+  } catch (error) {
+    handleError(res, error, 'getServiceablePincodes');
+  }
+};
+
+export const estimateRate = async (req: Request, res: Response): Promise<void> => {
+  const parsed = estimateRateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    const clientId = parsed.data.endClientId ?? req.user!.id;
+    const { endClientId: _, orderType, ...freightInput } = parsed.data;
+    const breakdown = await orderService.estimateRate(clientId, orderType, freightInput);
+    successResponse(res, { breakdown });
+  } catch (error) {
+    handleError(res, error, 'estimateRate');
   }
 };
 

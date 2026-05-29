@@ -18,5 +18,11 @@ export const PAYMENT_MODE = {
   PREPAID: 'prepaid',
 } as const;
 
-export type OrderStatus = (typeof ORDER_STATUS)[keyof typeof ORDER_STATUS];
-export type PaymentMode = (typeof PAYMENT_MODE)[keyof typeof PAYMENT_MODE];
+export const SHIPMENT_TYPE = {
+  FORWARD: 'forward',
+  REVERSE: 'reverse',
+} as const;
+
+export type OrderStatus    = (typeof ORDER_STATUS)[keyof typeof ORDER_STATUS];
+export type PaymentMode    = (typeof PAYMENT_MODE)[keyof typeof PAYMENT_MODE];
+export type ShipmentType   = (typeof SHIPMENT_TYPE)[keyof typeof SHIPMENT_TYPE];

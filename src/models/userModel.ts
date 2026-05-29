@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { ROLES, Role } from '../constants/roles';
 import { STATUS, UserStatus } from '../constants/status';
+import { DELIVERY_TYPES, type DeliveryType } from '../constants/deliveryTypes';
 
 export interface IUser extends Document {
   email: string;
@@ -16,6 +17,7 @@ export interface IUser extends Document {
   inviteTokenExpiry: Date | null;
   deliveryType: 'manual' | 'auto';
   assignedDeliveryPartnerId: mongoose.Types.ObjectId | null;
+  rateCardAssignments: Partial<Record<DeliveryType, mongoose.Types.ObjectId | null>>;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -85,6 +87,10 @@ const userSchema = new Schema<IUser>(
       type: Schema.Types.ObjectId,
       ref: 'DeliveryPartner',
       default: null,
+    },
+    rateCardAssignments: {
+      type: Schema.Types.Mixed,
+      default: {},
     },
     deletedAt: {
       type: Date,

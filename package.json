@@ -6,7 +6,14 @@
     "start": "node dist/server.js",
     "dev": "nodemon --watch src --ext ts --exec tsx src/server.ts",
     "build": "tsc",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "seed:admin": "tsx scripts/seed-admin.ts",
+    "seed:rate-card": "tsx scripts/seed-rate-card.ts",
+    "seed:pincodes": "npx tsx scripts/seed-pincodes.ts",
+    "seed:zone-categories": "npx tsx scripts/seed-zone-categories.ts",
+    "seed:b2c-serviceability": "npx tsx scripts/seed-b2c-serviceability.ts",
+    "seed:delivery-types": "npx tsx scripts/seed-delivery-types.ts",
+    "seed:b2b-serviceability": "npx tsx scripts/seed-b2b-serviceability.ts"
   },
   "keywords": [],
   "author": "",

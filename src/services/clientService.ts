@@ -10,6 +10,7 @@ import { AUDIT_ACTIONS } from '../constants/auditActions';
 import { sendMail } from '../lib/mailer';
 import { templates } from '../lib/emailTemplates';
 import { toCsv } from '../lib/csvHelper';
+import { type DeliveryType } from '../constants/deliveryTypes';
 
 interface PublicClient {
   id: string;
@@ -17,19 +18,28 @@ interface PublicClient {
   name: string | null;
   status: string;
   deliveryType: string;
+  rateCardAssignments: Record<string, string>;
   createdAt: Date;
   kycStatus: string | null;
 }
 
-const toPublicClient = (user: IUser, kycStatus: string | null = null): PublicClient => ({
-  id: String(user._id),
-  email: user.email,
-  name: user.name ?? null,
-  status: user.status,
-  deliveryType: user.deliveryType,
-  createdAt: user.createdAt,
-  kycStatus,
-});
+const toPublicClient = (user: IUser, kycStatus: string | null = null): PublicClient => {
+  const assignments: Record<string, string> = {};
+  const raw = (user.rateCardAssignments ?? {}) as Record<string, unknown>;
+  for (const [type, id] of Object.entries(raw)) {
+    if (id) assignments[type] = String(id);
+  }
+  return {
+    id: String(user._id),
+    email: user.email,
+    name: user.name ?? null,
+    status: user.status,
+    deliveryType: user.deliveryType,
+    rateCardAssignments: assignments,
+    createdAt: user.createdAt,
+    kycStatus,
+  };
+};
 
 class ClientService {
   async inviteClient(name: string, email: string, adminId: string): Promise<PublicClient> {
@@ -183,6 +193,33 @@ class ClientService {
       targetId: user._id as mongoose.Types.ObjectId,
       targetModel: 'User',
       details: { deliveryType },
+    });
+
+    const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
+    return toPublicClient(user, kyc?.status ?? null);
+  }
+
+  async assignRateCard(
+    clientId: string,
+    adminId: string,
+    deliveryType: DeliveryType,
+    rateCardId: string | null,
+  ): Promise<PublicClient> {
+    const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
+    if (!user) throw AppError.notFound('Client');
+
+    const assignments = (user.rateCardAssignments ?? {}) as Record<string, mongoose.Types.ObjectId | null>;
+    assignments[deliveryType] = rateCardId ? new mongoose.Types.ObjectId(rateCardId) : null;
+    user.rateCardAssignments = assignments;
+    user.markModified('rateCardAssignments');
+    await user.save();
+
+    await AuditLog.create({
+      action: AUDIT_ACTIONS.END_CLIENT_DELIVERY_TYPE_CHANGED,
+      performedBy: new mongoose.Types.ObjectId(adminId),
+      targetId: user._id as mongoose.Types.ObjectId,
+      targetModel: 'User',
+      details: { deliveryType, rateCardId },
     });
 
     const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');

@@ -13,6 +13,9 @@ import clientRoutes from './routes/clientRoutes';
 import auditLogRoutes from './routes/auditLogRoutes';
 import { orderRouter, adminOrderRouter } from './routes/orderRoutes';
 import reportRoutes from './routes/reportRoutes';
+import rateCardRoutes from './routes/rateCardRoutes';
+import pincodeRoutes from './routes/pincodeRoutes';
+import deliveryTypeRoutes from './routes/deliveryTypeRoutes';
 import loggerMiddleware from './middlewares/loggerMiddleware';
 import { initMailer } from './lib/mailer';
 
@@ -32,6 +35,9 @@ app.use('/api/v1/admin/audit-logs', auditLogRoutes);
 app.use('/api/v1/orders', orderRouter);
 app.use('/api/v1/admin/orders', adminOrderRouter);
 app.use('/api/v1/admin/reports', reportRoutes);
+app.use('/api/v1/admin/rate-cards', rateCardRoutes);
+app.use('/api/v1/pincodes', pincodeRoutes);
+app.use('/api/v1/admin/delivery-types', deliveryTypeRoutes);
 
 app.get('/', (_req, res) => { res.json({ message: 'Ship-Rapid API is running' }); });
 app.get('/api/v1/health', (_req, res) => { res.json({ status: 'ok' }); });
