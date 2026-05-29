@@ -76,15 +76,18 @@ export const adminCreateOrderSchema = createOrderSchema.extend({
   endClientId: z.string().min(1, 'Client is required'),
 });
 
+// Helper: treat empty string from Excel as absent (undefined) before optional checks
+const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
+
 // Flat row schema used for Excel/CSV bulk upload parsing
 export const bulkOrderRowSchema = z.object({
   // Delivery type
-  delivery_type:     z.enum(DELIVERY_TYPES, 'delivery_type must be one of: b2b, b2c, sdd, ndd, hyperlocal, international'),
+  delivery_type: z.enum(DELIVERY_TYPES, 'delivery_type must be one of: b2b, b2c, sdd, ndd, hyperlocal, international'),
 
   // Pickup / consignor
   pickup_company_name: z.string().optional().default(''),
-  pickup_phone:        z.string().regex(/^\d{10}$/, 'Pickup phone must be 10 digits').optional().default(''),
-  pickup_email:        z.string().email('Invalid pickup email').optional().default(''),
+  pickup_phone:        z.preprocess(emptyToUndefined, z.string().regex(/^\d{10}$/, 'Pickup phone must be 10 digits').optional()),
+  pickup_email:        z.preprocess(emptyToUndefined, z.string().email('Invalid pickup email').optional()),
   pickup_line1:        z.string().min(1, 'Pickup address is required').trim(),
   pickup_line2:        z.string().optional().default(''),
   pickup_city:         z.string().min(1, 'Pickup city is required').trim(),
@@ -112,7 +115,7 @@ export const bulkOrderRowSchema = z.object({
   no_of_boxes:       z.coerce.number().int().min(1).optional().default(1),
 
   // Payment
-  payment_mode:      z.enum(['cod', 'prepaid']).default('prepaid'),
+  payment_mode:      z.preprocess(emptyToUndefined, z.enum(['cod', 'prepaid']).default('prepaid')),
   product_value:     z.coerce.number().min(1, 'Product value must be > 0'),
   cod_amount:        z.coerce.number().min(0).default(0),
 
@@ -126,10 +129,10 @@ export const bulkOrderRowSchema = z.object({
   // Metadata
   sku:               z.string().optional().default(''),
   channel_name:      z.string().optional().default(''),
-  shipment_type:     z.enum(['forward', 'reverse']).optional().default('forward'),
+  shipment_type:     z.preprocess(emptyToUndefined, z.enum(['forward', 'reverse']).default('forward')),
 
   // International
-  csb_type:          z.enum(['CSB-4', 'CSB-5']).optional(),
+  csb_type:          z.preprocess(emptyToUndefined, z.enum(['CSB-4', 'CSB-5']).optional()),
 });
 
 export const estimateRateSchema = z.object({
