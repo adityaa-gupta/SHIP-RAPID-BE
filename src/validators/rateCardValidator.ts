@@ -29,7 +29,7 @@ const rateCardBaseSchema = z.object({
   codChargeMin:   optNum,
   codChargeMax:   optNum,
 
-  rtoPercent: z.number().min(0).max(100).default(75),
+  rtoPercent: z.number().min(0).default(75),
 
   hpJkNeSurcharge:     optNum,
   minFreightPerDocket: optNum,
