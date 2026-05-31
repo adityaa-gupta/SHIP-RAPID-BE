@@ -182,6 +182,7 @@ async function seedB2B() {
       $set: {
         rateCardType:   'b2b',
         description:    'Standard B2B 14-zone rate card.',
+        isDefault:      true,
         zones:          DEFAULT_B2B_ZONES,
         zoneMatrix:     DEFAULT_B2B_ZONE_MATRIX,
         codChargeType:  'flat',
@@ -205,6 +206,7 @@ async function seedB2B() {
     name:         'Default B2B Rate Card',
     description:  'Standard B2B 14-zone rate card.',
     isActive:     true,
+    isDefault:    true,
     rateCardType: 'b2b',
     zones:        DEFAULT_B2B_ZONES,
     zoneMatrix:   DEFAULT_B2B_ZONE_MATRIX,
@@ -225,6 +227,7 @@ async function seedB2C() {
     await RateCard.updateOne({ _id: existing._id }, {
       $set: {
         rateCardType: 'b2c',
+        isDefault:    true,
         zones:        DEFAULT_B2C_ZONES,
         zoneMatrix:   B2C_ZONE_MATRIX,
         gstPercent:   18,
@@ -238,6 +241,7 @@ async function seedB2C() {
     name:         'Default B2C Rate Card',
     description:  'Standard B2C surface rate card with 5-zone weight slab pricing (A=Local, B=Regional, C=Metro-Metro, D=Rest of India, E=Special Zone).',
     isActive:     true,
+    isDefault:    true,
     rateCardType: 'b2c',
     zones:        DEFAULT_B2C_ZONES,
     zoneMatrix:   B2C_ZONE_MATRIX,

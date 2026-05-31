@@ -73,9 +73,11 @@ export interface IRateCard extends Document {
 
   gstPercent?: number;          // GST applied on subtotal at the end (e.g. 18)
 
+  isDefault: boolean; // true = seeded platform card, cannot be edited or deleted
+
   // Associations
-  courierId?: mongoose.Types.ObjectId; // null = default platform card
-  endClientId?: mongoose.Types.ObjectId; // null = applies to all clients of this courier
+  courierId?: mongoose.Types.ObjectId;
+  endClientId?: mongoose.Types.ObjectId;
 
   deletedAt: Date | null;
   createdAt: Date;
@@ -145,6 +147,8 @@ const rateCardSchema = new Schema<IRateCard>(
     demurrageMin:   { type: Number, default: null },
 
     gstPercent: { type: Number, default: null },
+
+    isDefault:   { type: Boolean, default: false },
 
     courierId:   { type: Schema.Types.ObjectId, ref: 'Courier', default: null },
     endClientId: { type: Schema.Types.ObjectId, ref: 'User',    default: null },
