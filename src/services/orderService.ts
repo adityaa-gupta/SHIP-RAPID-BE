@@ -3,12 +3,16 @@ import { Order, IOrder } from '../models/orderModel';
 import { User } from '../models/userModel';
 import { RateCard, IRateCard } from '../models/rateCardModel';
 import { DeliveryTypePincode } from '../models/deliveryTypePincodeModel';
+import { AuditLog } from '../models/auditLogModel';
 import { AppError } from '../lib/AppError';
 import { ROLES } from '../constants/roles';
 import { toCsv } from '../lib/csvHelper';
 import { CreateOrderInput, AdminCreateOrderInput, BulkOrderRow } from '../validators/orderValidator';
 import { calculateFreight, FreightInput } from '../lib/freightCalculator';
 import { type DeliveryType } from '../constants/deliveryTypes';
+import { ORDER_STATUS, TRACKING_SOURCE, OrderStatus, TrackingSource } from '../constants/order';
+import { AUDIT_ACTIONS } from '../constants/auditActions';
+import orderTrackingService from './orderTrackingService';
 
 async function getRateCardForClient(clientId: string, orderType: DeliveryType): Promise<IRateCard | null> {
   const user = await User.findById(clientId).select('rateCardAssignments');
@@ -18,8 +22,8 @@ async function getRateCardForClient(clientId: string, orderType: DeliveryType): 
     const specific = await RateCard.findOne({ _id: assignedId, isActive: true, deletedAt: null });
     if (specific) return specific;
   }
-  // Fall back to default system card for this delivery type
-  return RateCard.findOne({ rateCardType: orderType, endClientId: null, isActive: true, deletedAt: null }).sort({ createdAt: 1 });
+  // Fall back to the explicitly seeded default card for this delivery type
+  return RateCard.findOne({ rateCardType: orderType, isDefault: true, isActive: true, deletedAt: null });
 }
 
 const generateOrderNumber = async (): Promise<string> => {
@@ -144,6 +148,18 @@ const toPublicOrder = (order: IOrder) => ({
 });
 
 class OrderService {
+  /**
+   * Append the system-generated 'created' event to the tracking timeline.
+   * Called immediately after Order.create in every creation flow.
+   */
+  private async bootstrapTracking(orderId: mongoose.Types.ObjectId): Promise<void> {
+    await orderTrackingService.recordEvent({
+      orderId,
+      status: ORDER_STATUS.CREATED,
+      source: TRACKING_SOURCE.SYSTEM,
+    });
+  }
+
   async createOrder(endClientId: string, data: CreateOrderInput) {
     const pincodeCache = new Map<string, PincodeRecord>();
     const [pickupRec, deliveryRec] = await Promise.all([
@@ -176,6 +192,8 @@ class OrderService {
         orderAmount:     data.orderAmount,
         paymentMode:     data.paymentMode,
         codAmount:       data.codAmount ?? 0,
+        shipmentType:    data.shipmentType ?? 'forward',
+        qcRequired:      data.qcRequired ?? false,
         deliveryCity:    data.recipient.address.city,
         deliveryState:   data.recipient.address.state,
       }, rateCard);
@@ -197,6 +215,7 @@ class OrderService {
       sku:                data.sku ?? null,
       channelName:        data.channelName ?? null,
       shipmentType:       data.shipmentType ?? 'forward',
+      qcRequired:         data.qcRequired ?? false,
       noOfBoxes:          data.noOfBoxes ?? 1,
       productValue:    data.orderAmount,
       hsnCode:         data.hsnCode ?? null,
@@ -208,6 +227,7 @@ class OrderService {
       destZone,
       placedByAdmin:   false,
     });
+    await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
     return toPublicOrder(order);
   }
 
@@ -250,6 +270,8 @@ class OrderService {
         orderAmount:     data.orderAmount,
         paymentMode:     data.paymentMode,
         codAmount:       data.codAmount ?? 0,
+        shipmentType:    data.shipmentType ?? 'forward',
+        qcRequired:      data.qcRequired ?? false,
         deliveryCity:    data.recipient.address.city,
         deliveryState:   data.recipient.address.state,
       }, rateCard);
@@ -271,6 +293,7 @@ class OrderService {
       sku:                data.sku ?? null,
       channelName:        data.channelName ?? null,
       shipmentType:       data.shipmentType ?? 'forward',
+      qcRequired:         data.qcRequired ?? false,
       noOfBoxes:          data.noOfBoxes ?? 1,
       productValue:    data.orderAmount,
       hsnCode:         data.hsnCode ?? null,
@@ -283,6 +306,7 @@ class OrderService {
       placedByAdmin:   true,
       placedBy:        new mongoose.Types.ObjectId(adminId),
     });
+    await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
     return toPublicOrder(order);
   }
 
@@ -496,13 +520,94 @@ class OrderService {
     return toCsv(headers, rows);
   }
 
-  async getOrderById(orderId: string, endClientId?: string) {
+  async getOrderById(
+    orderId: string,
+    opts: { endClientId?: string; populateChangedBy?: boolean } = {},
+  ) {
     const filter: Record<string, unknown> = { _id: orderId, deletedAt: null };
-    if (endClientId) filter.endClientId = new mongoose.Types.ObjectId(endClientId);
+    if (opts.endClientId) filter.endClientId = new mongoose.Types.ObjectId(opts.endClientId);
 
     const order = await Order.findOne(filter).populate('endClientId', 'name email');
     if (!order) throw AppError.notFound('Order');
-    return toPublicOrder(order);
+
+    const tracking = await orderTrackingService.listForOrder(
+      order._id as mongoose.Types.ObjectId,
+      { populateChangedBy: opts.populateChangedBy },
+    );
+
+    return { order: toPublicOrder(order), tracking };
+  }
+
+  /**
+   * Lookup an order by its human-readable orderNumber (e.g. "SHL-00025").
+   * Scoped to the requesting client — never returns another client's order.
+   */
+  async getOrderByNumber(orderNumber: string, endClientId: string) {
+    const order = await Order.findOne({
+      orderNumber: orderNumber.trim().toUpperCase(),
+      endClientId: new mongoose.Types.ObjectId(endClientId),
+      deletedAt:   null,
+    });
+    if (!order) throw AppError.notFound('Order');
+
+    const tracking = await orderTrackingService.listForOrder(order._id as mongoose.Types.ObjectId);
+    return { order: toPublicOrder(order), tracking };
+  }
+
+  /**
+   * Single entry point for any status change after creation. Idempotent: rejects
+   * with CONFLICT if the new status equals the current one (so partner-sync polls
+   * are safe to re-run, and admins can't waste a row on a no-op).
+   * Callers: admin override controller, future partner-sync BullMQ job, webhooks.
+   */
+  async updateOrderStatus(
+    orderId: string,
+    newStatus: OrderStatus,
+    opts: {
+      source:         TrackingSource;
+      partnerStatus?: string;
+      changedBy?:     string;
+      note?:          string;
+    },
+  ) {
+    if (opts.source === TRACKING_SOURCE.SYSTEM) {
+      throw AppError.badRequest('source "system" is reserved for order creation');
+    }
+
+    const order = await Order.findOne({ _id: orderId, deletedAt: null });
+    if (!order) throw AppError.notFound('Order');
+
+    if (order.status === newStatus) {
+      throw AppError.conflict(`Order is already in status: ${newStatus}`);
+    }
+
+    const previousStatus = order.status;
+
+    const tracking = await orderTrackingService.recordEvent({
+      orderId:       order._id as mongoose.Types.ObjectId,
+      status:        newStatus,
+      source:        opts.source,
+      partnerStatus: opts.partnerStatus,
+      changedBy:     opts.changedBy ? new mongoose.Types.ObjectId(opts.changedBy) : null,
+      note:          opts.note,
+    });
+
+    order.status = newStatus;
+    await order.save();
+
+    // Audit log only for admin-initiated changes; partner_sync/webhook noise stays
+    // in the OrderTracking collection.
+    if (opts.source === TRACKING_SOURCE.ADMIN && opts.changedBy) {
+      await AuditLog.create({
+        action:      AUDIT_ACTIONS.ORDER_STATUS_UPDATED,
+        performedBy: new mongoose.Types.ObjectId(opts.changedBy),
+        targetId:    order._id,
+        targetModel: 'Order',
+        details:     { from: previousStatus, to: newStatus, note: opts.note ?? null },
+      });
+    }
+
+    return { order: toPublicOrder(order), tracking };
   }
 
   private buildOrderFromRow(row: BulkOrderRow) {
@@ -576,6 +681,7 @@ class OrderService {
       orderAmount:     row.product_value,
       paymentMode:     row.payment_mode,
       codAmount:       row.payment_mode === 'cod' ? (row.cod_amount ?? 0) : 0,
+      shipmentType:    row.shipment_type ?? 'forward',
       deliveryCity:    row.city,
       deliveryState:   row.state,
     }, rateCard);
@@ -615,6 +721,7 @@ class OrderService {
           ...this.buildOrderFromRow(row),
           ...freightData,
         });
+        await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
         results.push(toBulkEntry(i + 2, order, row));
       } catch (err) {
         failed.push({ row: i + 2, errors: [(err as Error).message] });
@@ -660,6 +767,7 @@ class OrderService {
           ...this.buildOrderFromRow(row),
           ...freightData,
         });
+        await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
         results.push(toBulkEntry(i + 2, order, row));
       } catch (err) {
         failed.push({ row: i + 2, errors: [(err as Error).message] });

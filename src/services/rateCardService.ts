@@ -41,8 +41,10 @@ const toPublic = (rc: IRateCard) => ({
   demurragePerKg:      rc.demurragePerKg,
   demurrageMin:        rc.demurrageMin,
 
-  isDefault:   rc.isDefault,
-  courierId:   rc.courierId,
+  rvpBaseFee:   rc.rvpBaseFee,
+  qcChargeFlat: rc.qcChargeFlat,
+  isDefault:    rc.isDefault,
+  courierId:    rc.courierId,
   endClientId: rc.endClientId,
   createdAt:   rc.createdAt,
   updatedAt:   rc.updatedAt,

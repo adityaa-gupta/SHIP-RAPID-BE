@@ -57,6 +57,7 @@ const DEFAULT_B2B_ZONES: IZone[] = [
     states:        ['Delhi'],
     cityOverrides: ['Noida', 'Gurgaon', 'Faridabad', 'Ghaziabad', 'New Delhi'],
     surcharge:     false,
+    greenTax:      true,
   },
   {
     name:          'N2',
@@ -142,7 +143,7 @@ const DEFAULT_B2C_ZONES: IZone[] = [
     name:          'A',
     label:         'Zone A – Local / Metro Hubs',
     states:        ['Delhi', 'Chandigarh'],
-    cityOverrides: ['Mumbai', 'Bengaluru', 'Bangalore', 'Hyderabad', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad', 'Surat', 'Navi Mumbai'],
+    cityOverrides: ['Noida', 'Gurgaon', 'Gurugram', 'Faridabad', 'Ghaziabad', 'New Delhi'],
     surcharge:     false,
   },
   {
@@ -231,6 +232,8 @@ async function seedB2C() {
         zones:        DEFAULT_B2C_ZONES,
         zoneMatrix:   B2C_ZONE_MATRIX,
         gstPercent:   18,
+        rvpBaseFee:   75,
+        qcChargeFlat: 60,
       },
     });
     console.log('Default B2C Rate Card updated with zone definitions.');
@@ -250,6 +253,8 @@ async function seedB2C() {
     codChargeMin:   25,
     rtoPercent:     150, // 1.5× forward rate per doc
     gstPercent:     18,
+    rvpBaseFee:     75,  // RVP = max(forward + ₹75, forward × 1.5)
+    qcChargeFlat:   60,  // ₹60 flat per QC-enabled reverse order
     courierId:   null,
     endClientId: null,
   });

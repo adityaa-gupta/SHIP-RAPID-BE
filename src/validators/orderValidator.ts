@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { DELIVERY_TYPES } from '../constants/deliveryTypes';
+import { ORDER_STATUS } from '../constants/order';
+
+const ORDER_STATUS_VALUES = Object.values(ORDER_STATUS) as [string, ...string[]];
 
 const addressSchema = z.object({
   line1:   z.string().min(1, 'Address is required').trim(),
@@ -23,10 +26,10 @@ const pickupSchema = z.object({
 });
 
 const dimensionsSchema = z.object({
-  length: z.number().min(0.1).optional(),
-  width:  z.number().min(0.1).optional(),
-  height: z.number().min(0.1).optional(),
-}).optional();
+  length: z.number({ error: 'Length is required' }).positive('Length must be > 0'),
+  width:  z.number({ error: 'Width is required' }).positive('Width must be > 0'),
+  height: z.number({ error: 'Height is required' }).positive('Height must be > 0'),
+});
 
 export const createOrderSchema = z.object({
   // Delivery type — drives rate card selection
@@ -59,6 +62,7 @@ export const createOrderSchema = z.object({
   sku:          z.string().optional(),
   channelName:  z.string().optional(),
   shipmentType: z.enum(['forward', 'reverse']).default('forward'),
+  qcRequired:   z.boolean().optional().default(false),
   noOfBoxes:    z.number().int().min(1).default(1),
 
   // Product info
@@ -109,9 +113,9 @@ export const bulkOrderRowSchema = z.object({
 
   // Package
   weight_grams:      z.coerce.number().min(1, 'Weight must be at least 1g'),
-  length_cm:         z.coerce.number().min(0).optional().default(0),
-  width_cm:          z.coerce.number().min(0).optional().default(0),
-  height_cm:         z.coerce.number().min(0).optional().default(0),
+  length_cm:         z.coerce.number().positive('length_cm must be > 0'),
+  width_cm:          z.coerce.number().positive('width_cm must be > 0'),
+  height_cm:         z.coerce.number().positive('height_cm must be > 0'),
   no_of_boxes:       z.coerce.number().int().min(1).optional().default(1),
 
   // Payment
@@ -146,10 +150,18 @@ export const estimateRateSchema = z.object({
   orderAmount:     z.number().min(0).optional(),
   paymentMode:     z.enum(['cod', 'prepaid']).optional(),
   codAmount:       z.number().min(0).optional(),
+  shipmentType:    z.enum(['forward', 'reverse']).optional(),
+  qcRequired:      z.boolean().optional(),
   // admin-only — if present, use this client's rate card
   endClientId:     z.string().optional(),
 });
 
+export const updateOrderStatusSchema = z.object({
+  status: z.enum(ORDER_STATUS_VALUES, 'Invalid order status'),
+  note:   z.string().trim().min(1, 'Note is required').max(500, 'Note must be 500 chars or fewer'),
+});
+
+export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 export type CreateOrderInput      = z.infer<typeof createOrderSchema>;
 export type AdminCreateOrderInput = z.infer<typeof adminCreateOrderSchema>;
 export type BulkOrderRow          = z.infer<typeof bulkOrderRowSchema>;

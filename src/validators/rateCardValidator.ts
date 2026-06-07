@@ -9,6 +9,7 @@ export const zoneSchema = z.object({
   states:        z.array(z.string().trim()).default([]),
   cityOverrides: z.array(z.string().trim()).default([]),
   surcharge:     z.boolean().default(false),
+  greenTax:      z.boolean().default(false),
 });
 
 export type ZoneInput = z.infer<typeof zoneSchema>;
@@ -64,6 +65,9 @@ const rateCardBaseSchema = z.object({
 
   demurragePerKg: optNum,
   demurrageMin:   optNum,
+
+  rvpBaseFee:   optNum,
+  qcChargeFlat: optNum,
 
   courierId:   z.string().nullish(),
   endClientId: z.string().nullish(),

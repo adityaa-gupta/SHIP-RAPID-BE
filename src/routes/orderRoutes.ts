@@ -6,9 +6,11 @@ import {
   createOrder,
   listMyOrders,
   getMyOrder,
+  trackMyOrder,
   adminListOrders,
   adminCreateOrder,
   adminGetOrder,
+  adminUpdateOrderStatus,
   adminExportOrders,
   bulkCreateOrders,
   adminBulkCreateOrders,
@@ -40,6 +42,7 @@ orderRouter.post('/', createOrder);
 orderRouter.post('/bulk', upload.single('file'), bulkCreateOrders);
 orderRouter.get('/', listMyOrders);
 orderRouter.get('/serviceable-pincodes', getServiceablePincodes);
+orderRouter.get('/track/:orderNumber', trackMyOrder);
 orderRouter.get('/:id', getMyOrder);
 
 // Admin routes
@@ -52,3 +55,4 @@ adminOrderRouter.get('/', adminListOrders);
 adminOrderRouter.post('/', adminCreateOrder);
 adminOrderRouter.post('/bulk', upload.single('file'), adminBulkCreateOrders);
 adminOrderRouter.get('/:id', adminGetOrder);
+adminOrderRouter.patch('/:id/status', adminUpdateOrderStatus);

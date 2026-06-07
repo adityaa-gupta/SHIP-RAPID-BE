@@ -70,6 +70,7 @@ export interface IOrder extends Document {
   originZone: string | null;
   destZone: string | null;
 
+  qcRequired: boolean;
   placedByAdmin: boolean;
   placedBy: mongoose.Types.ObjectId | null;
   notes: string | null;
@@ -155,6 +156,7 @@ const orderSchema = new Schema<IOrder>(
     originZone:       { type: String, default: null },
     destZone:         { type: String, default: null },
 
+    qcRequired:    { type: Boolean, default: false },
     placedByAdmin: { type: Boolean, default: false },
     placedBy:      { type: Schema.Types.ObjectId, ref: 'User', default: null },
     notes:         { type: String, default: null },

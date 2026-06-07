@@ -11,6 +11,7 @@ export interface IZone {
   states:        string[]; // state names as stored in pincodes collection
   cityOverrides: string[]; // city/district names that override their state's zone
   surcharge:     boolean;  // true = HP/JK/NE surcharge applies for deliveries in this zone
+  greenTax?:     boolean;  // true = green tax applies when this zone is origin or destination
 }
 
 export interface IRateCard extends Document {
@@ -73,6 +74,10 @@ export interface IRateCard extends Document {
 
   gstPercent?: number;          // GST applied on subtotal at the end (e.g. 18)
 
+  // Reverse shipment charges
+  rvpBaseFee?: number;          // flat ₹ added to forward freight for RVP option (e.g. 75)
+  qcChargeFlat?: number;        // flat ₹ per QC-enabled reverse order (e.g. 60)
+
   isDefault: boolean; // true = seeded platform card, cannot be edited or deleted
 
   // Associations
@@ -91,6 +96,7 @@ const zoneSchema = new Schema<IZone>(
     states:        { type: [String], default: [] },
     cityOverrides: { type: [String], default: [] },
     surcharge:     { type: Boolean, default: false },
+    greenTax:      { type: Boolean, default: false },
   },
   { _id: false },
 );
@@ -147,6 +153,9 @@ const rateCardSchema = new Schema<IRateCard>(
     demurrageMin:   { type: Number, default: null },
 
     gstPercent: { type: Number, default: null },
+
+    rvpBaseFee:   { type: Number, default: null },
+    qcChargeFlat: { type: Number, default: null },
 
     isDefault:   { type: Boolean, default: false },
 

@@ -2,7 +2,8 @@ import * as XLSX from 'xlsx';
 import { Request, Response } from 'express';
 import orderService from '../services/orderService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
-import { createOrderSchema, adminCreateOrderSchema, bulkOrderRowSchema, estimateRateSchema } from '../validators/orderValidator';
+import { createOrderSchema, adminCreateOrderSchema, bulkOrderRowSchema, estimateRateSchema, updateOrderStatusSchema } from '../validators/orderValidator';
+import { TRACKING_SOURCE, OrderStatus } from '../constants/order';
 import { AppError } from '../lib/AppError';
 
 const MAX_BULK_ROWS = 1000;
@@ -97,10 +98,27 @@ export const listMyOrders = async (req: Request, res: Response): Promise<void> =
   }
 };
 
+export const trackMyOrder = async (req: Request, res: Response): Promise<void> => {
+  const orderNumber = (req.params.orderNumber as string ?? '').trim();
+  if (!orderNumber) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Order number is required', null, 400);
+    return;
+  }
+  try {
+    const result = await orderService.getOrderByNumber(orderNumber, req.user!.id);
+    successResponse(res, result);
+  } catch (error) {
+    handleError(res, error, 'trackMyOrder');
+  }
+};
+
 export const getMyOrder = async (req: Request, res: Response): Promise<void> => {
   try {
-    const order = await orderService.getOrderById(req.params.id as string, req.user!.id);
-    successResponse(res, { order });
+    const { order, tracking } = await orderService.getOrderById(
+      req.params.id as string,
+      { endClientId: req.user!.id },
+    );
+    successResponse(res, { order, tracking });
   } catch (error) {
     handleError(res, error, 'getMyOrder');
   }
@@ -143,10 +161,35 @@ export const adminCreateOrder = async (req: Request, res: Response): Promise<voi
 
 export const adminGetOrder = async (req: Request, res: Response): Promise<void> => {
   try {
-    const order = await orderService.getOrderById(req.params.id as string);
-    successResponse(res, { order });
+    const { order, tracking } = await orderService.getOrderById(
+      req.params.id as string,
+      { populateChangedBy: true },
+    );
+    successResponse(res, { order, tracking });
   } catch (error) {
     handleError(res, error, 'adminGetOrder');
+  }
+};
+
+export const adminUpdateOrderStatus = async (req: Request, res: Response): Promise<void> => {
+  const parsed = updateOrderStatusSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    const result = await orderService.updateOrderStatus(
+      req.params.id as string,
+      parsed.data.status as OrderStatus,
+      {
+        source:    TRACKING_SOURCE.ADMIN,
+        changedBy: req.user!.id,
+        note:      parsed.data.note,
+      },
+    );
+    successResponse(res, result);
+  } catch (error) {
+    handleError(res, error, 'adminUpdateOrderStatus');
   }
 };
 
