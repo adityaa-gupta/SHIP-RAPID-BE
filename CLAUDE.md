@@ -60,8 +60,9 @@ src/
 │   ├── deliveryTypePincodeModel.ts # Per-pincode serviceability (FM/LM, prepaid/cod)
 │   ├── kycModel.ts
 │   ├── orderModel.ts
+│   ├── orderTrackingModel.ts      # IOrderTracking — one row per status transition
 │   ├── pincodeModel.ts            # Master pincode data (state, city, district)
-│   ├── rateCardModel.ts           # IRateCard, IZone, DEFAULT_B2B_ZONE_MATRIX
+│   ├── rateCardModel.ts           # IRateCard, IZone (incl. greenTax flag), DEFAULT_B2B_ZONE_MATRIX
 │   └── userModel.ts
 ├── routes/
 │   ├── auditLogRoutes.ts
@@ -80,7 +81,8 @@ src/
 │   ├── clientService.ts
 │   ├── deliveryTypeService.ts
 │   ├── kycService.ts
-│   ├── orderService.ts       # createOrder, bulk, estimateRate, serviceablePincodes
+│   ├── orderService.ts       # createOrder, bulk, estimateRate, serviceablePincodes, getOrderById, getOrderByNumber, updateOrderStatus, bootstrapTracking
+│   ├── orderTrackingService.ts # Singleton: recordEvent (only writer), listForOrder
 │   ├── rateCardService.ts
 │   ├── reportService.ts
 │   └── userService.ts
@@ -92,12 +94,13 @@ src/
     ├── clientValidator.ts
     ├── deliveryTypeValidator.ts  # updatePincodeSchema + UpdatePincodeInput
     ├── kycValidator.ts
-    ├── orderValidator.ts         # createOrderSchema, bulkOrderRowSchema, estimateRateSchema
+    ├── orderValidator.ts         # createOrderSchema, bulkOrderRowSchema, estimateRateSchema, updateOrderStatusSchema (L/W/H now mandatory)
     ├── rateCardValidator.ts
     └── userValidator.ts (if present)
 
 scripts/
-└── seed-rate-card.ts    # Upserts Default B2B + Default B2C rate cards; run with npx tsx
+├── seed-rate-card.ts            # Upserts Default B2B + Default B2C rate cards; run with npx tsx
+└── backfill-order-tracking.ts   # Synthesises a 'created' tracking row for any order missing history. Idempotent.
 ```
 
 ---
@@ -180,11 +183,12 @@ calculateFreight(input: FreightInput, rateCard: IRateCard): FreightBreakdown
 
 **FreightInput:**
 - `pickupPincode`, `deliveryPincode`, `weightGrams`
-- `lengthCm?`, `widthCm?`, `heightCm?` — for volumetric weight
+- `lengthCm`, `widthCm`, `heightCm` — now mandatory at the API boundary (Zod validators enforce `.positive()`); the calculator itself still tolerates them being absent
 - `orderAmount?`, `paymentMode?`, `codAmount?`
+- `shipmentType?`, `qcRequired?` — drives RVP and QC charges (B2C reverse)
 - `deliveryCity?`, `deliveryState?` — required for B2C zone resolution
 
-**FreightBreakdown fields:** `originZone`, `destZone`, `deadWeightKg`, `volWeightKg`, `chargeableWeightKg`, `baseRate`, `baseFreight`, `fuelSurcharge`, `hpJkNeSurcharge`, `minFreightApplied`, `docketCharges`, `fov`, `greenTax`, `codCharge`, `subtotalBeforeGst`, `gst`, `total`
+**FreightBreakdown fields:** `rateCardName`, `originZone`, `destZone`, `deadWeightKg`, `volWeightKg`, `chargeableWeightKg`, `billedWeightKg` (chargeable rounded up to slab for B2C; = chargeable for B2B), `baseRate`, `baseFreight`, `fuelSurcharge`, `hpJkNeSurcharge`, `minFreightApplied`, `docketCharges`, `fov`, `greenTax`, `codCharge`, `rvpCharge`, `qcCharge`, `subtotalBeforeGst`, `gst`, `total`
 
 **B2B zone resolution:** `getZoneForPincode(pincode)` in `pincodeZone.ts` — looks up 3-digit then 2-digit prefix in a compiled map of ~20k pincodes. Returns `{ zone, surcharge }`.
 
@@ -193,6 +197,12 @@ calculateFreight(input: FreightInput, rateCard: IRateCard): FreightBreakdown
 **FSC rule:** `fuelSurcharge = baseFreight × (fuelSurchargePercent / 100)` — calculated before adding any other charges to the running subtotal.
 
 **GST rule:** Applied LAST — `gst = subtotalBeforeGst × (gstPercent / 100)`. `total = Math.round(subtotalBeforeGst + gst)`.
+
+**B2C chargeable weight rule:** `calcB2CSlab` takes `chargeableWeightKg * 1000`, NOT raw `weightGrams`. A 3.2 kg / 4.8 kg-vol shipment correctly hits the 5 kg slab.
+
+**Green tax rule:** Only applies when origin zone OR destination zone has `IZone.greenTax === true`. For B2C the destination zone alone is enough.
+
+**COD min rule:** Applied whenever `paymentMode === 'cod'`, even if `codAmount = 0` — the `max(codChargeMin, codValue × percent%)` formula naturally produces the minimum. Order creation rejects `codAmount <= 0` for COD orders separately; the calculator does not.
 
 ---
 
@@ -206,6 +216,7 @@ interface IZone {
   states:        string[];  // matched against pincodes collection
   cityOverrides: string[];  // checked before states
   surcharge:     boolean;   // true = HP/JK/NE surcharge applies
+  greenTax:      boolean;   // true = green tax applies when this zone is origin or destination
 }
 
 interface IRateCard extends Document {
@@ -228,6 +239,9 @@ interface IRateCard extends Document {
   gstPercent?:           number;
   oda1PerKg?:            number;   oda1Min?:       number;
   demurragePerKg?:       number;   demurrageMin?:  number;
+  rvpBaseFee?:           number;   // B2C reverse: forwardFreight + rvpBaseFee vs forwardFreight × rtoPercent%
+  qcChargeFlat?:         number;   // B2C reverse with qcRequired
+  isDefault:     boolean;     // true on seeded cards; used by getRateCardForClient fallback
   courierId?:    ObjectId;    // null = default platform card
   endClientId?:  ObjectId;    // null = applies to all clients
   deletedAt:     Date | null;
@@ -271,16 +285,58 @@ interface IDeliveryTypePincode {
 ## Order Service (`src/services/orderService.ts`)
 
 Key methods:
-- `createOrder(endClientId, data)` — validates pincodes → calculates freight → saves order
-- `createOrderForClient(adminId, data)` — same + verifies client exists
-- `bulkCreateOrders(endClientId, rows)` — per-row pincode check + freight calc (with caches)
-- `adminBulkCreateOrders(adminId, endClientId, rows)` — same with admin attribution
+- `createOrder(endClientId, data)` — validates pincodes → calculates freight → saves order → **bootstraps tracking**
+- `createOrderForClient(adminId, data)` — same + verifies client exists → bootstraps tracking
+- `bulkCreateOrders(endClientId, rows)` — per-row pincode check + freight calc (with caches) → bootstraps tracking per row
+- `adminBulkCreateOrders(adminId, endClientId, rows)` — same with admin attribution → bootstraps per row
 - `estimateRate(endClientId, orderType, input)` — rate estimate without saving order
 - `searchServiceablePincodes(key, search, limit, context?, paymentMode?)` — typeahead search with FM/LM + payment mode filtering + `$exists: false` legacy fallback
+- `getOrderById(orderId, { endClientId?, populateChangedBy? })` — returns `{ order, tracking }`. Client scope passes `endClientId`; admin passes `populateChangedBy: true`.
+- `getOrderByNumber(orderNumber, endClientId)` — client-scoped lookup by `SHL-NNNNN`. 404 if not owned by caller.
+- `updateOrderStatus(orderId, newStatus, { source, partnerStatus?, changedBy?, note? })` — **single writer** for post-creation status changes. Idempotent (throws `CONFLICT` if `newStatus === current.status`). Rejects `source: 'system'` (reserved for bootstrap). For `source: 'admin'` writes an `ORDER_STATUS_UPDATED` audit log entry.
 
-**Rate card lookup:** `getRateCardForClient(clientId, orderType)` — checks client's `rateCardAssignments` map first, falls back to default system card for that delivery type.
+**Bootstrap tracking:** private helper `bootstrapTracking(orderId)` appends `{ status: 'created', source: 'system' }` immediately after every `Order.create`.
+
+**Rate card lookup:** `getRateCardForClient(clientId, orderType)` — checks client's `rateCardAssignments` map first, falls back to `RateCard.findOne({ rateCardType, isDefault: true, isActive: true, deletedAt: null })`. Falling back via `isDefault` is more explicit than the old `endClientId: null` approach and survives deactivation of the assigned card.
 
 **Bulk response:** `BulkCreatedEntry` includes `{ row, orderNumber, recipientName, deliveryPincode, deliveryCity, deliveryState, deliveryType, paymentMode, codAmount, weightGrams, originZone, destZone, estimatedFreight }` — used by FE to build freight invoice XLSX.
+
+---
+
+## Order Tracking Service (`src/services/orderTrackingService.ts`)
+
+Singleton with two methods. Should be called ONLY from `orderService` (never from controllers, never directly from M3 partner-sync code — that job calls `orderService.updateOrderStatus`).
+
+- `recordEvent(input)` — single writer for `OrderTracking` collection
+- `listForOrder(orderId, { populateChangedBy? })` — newest first, optionally populates the `changedBy` user
+
+**Model:** `IOrderTracking { orderId, status, partnerStatus, source, changedBy, note, createdAt, updatedAt }`. Sources: `'system' | 'partner_sync' | 'admin' | 'webhook'` (constants in `src/constants/order.ts` as `TRACKING_SOURCE`).
+
+**Tracking rows are immutable.** No `deletedAt`. Mistakes are corrected by appending a new event.
+
+---
+
+## Order Endpoints
+
+| Method | Path | Handler | Auth |
+|--------|------|---------|------|
+| GET    | `/orders` | `listMyOrders` | end-client |
+| POST   | `/orders` | `createOrder` | end-client |
+| POST   | `/orders/bulk` | `bulkCreateOrders` | end-client |
+| POST   | `/orders/estimate-rate` | `estimateRate` | end-client |
+| GET    | `/orders/serviceable-pincodes` | `getServiceablePincodes` | end-client |
+| GET    | `/orders/track/:orderNumber` | `trackMyOrder` | end-client — returns `{ order, tracking }` |
+| GET    | `/orders/:id` | `getMyOrder` | end-client — returns `{ order, tracking }` |
+| GET    | `/admin/orders` | `adminListOrders` | admin |
+| POST   | `/admin/orders` | `adminCreateOrder` | admin |
+| POST   | `/admin/orders/bulk` | `adminBulkCreateOrders` | admin |
+| POST   | `/admin/orders/estimate-rate` | `estimateRate` | admin |
+| GET    | `/admin/orders/serviceable-pincodes` | `getServiceablePincodes` | admin |
+| GET    | `/admin/orders/export` | `adminExportOrders` | admin |
+| GET    | `/admin/orders/:id` | `adminGetOrder` | admin — returns `{ order, tracking }` with populated `changedBy` |
+| PATCH  | `/admin/orders/:id/status` | `adminUpdateOrderStatus` | admin — body `{ status, note }` |
+
+**Route ordering matters:** `track/:orderNumber` is registered BEFORE `/:id` so Express doesn't capture `track/SHL-00001` as an order id.
 
 ---
 

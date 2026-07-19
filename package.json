@@ -13,7 +13,11 @@
     "seed:zone-categories": "npx tsx scripts/seed-zone-categories.ts",
     "seed:b2c-serviceability": "npx tsx scripts/seed-b2c-serviceability.ts",
     "seed:delivery-types": "npx tsx scripts/seed-delivery-types.ts",
-    "seed:b2b-serviceability": "npx tsx scripts/seed-b2b-serviceability.ts"
+    "seed:b2b-serviceability": "npx tsx scripts/seed-b2b-serviceability.ts",
+    "seed:intl-ups": "npx tsx scripts/seed-intl-ups.ts",
+    "seed:intl-fedex": "npx tsx scripts/seed-intl-fedex.ts",
+    "seed:intl-gpx": "npx tsx scripts/seed-intl-gpx-uk.ts",
+    "seed:intl-all": "npm run seed:intl-ups && npm run seed:intl-fedex && npm run seed:intl-gpx"
   },
   "keywords": [],
   "author": "",

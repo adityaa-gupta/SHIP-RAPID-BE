@@ -46,6 +46,31 @@ export const uploadFile = async (
   return getPublicUrl(key);
 };
 
+/**
+ * Generic upload helper for non-KYC artefacts (e.g. international order documents).
+ * Caller controls the storage path prefix.
+ */
+export const uploadToPath = async (
+  pathPrefix: string,        // e.g. `orders/<orderId>`
+  fieldName: string,         // e.g. `aadhaar`
+  buffer: Buffer,
+  originalName: string,
+  mimeType: string,
+): Promise<string> => {
+  const ext = path.extname(originalName);
+  const key = `${pathPrefix}/${fieldName}-${Date.now()}${ext}`;
+
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: buffer,
+      ContentType: mimeType,
+    }),
+  );
+  return getPublicUrl(key);
+};
+
 export const deleteFile = async (publicUrl: string): Promise<void> => {
   // Extract key from the public URL
   const key = publicUrl.split(`/public/${BUCKET}/`)[1];

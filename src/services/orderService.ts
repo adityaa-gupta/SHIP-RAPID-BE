@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Order, IOrder } from '../models/orderModel';
 import { User } from '../models/userModel';
 import { RateCard, IRateCard } from '../models/rateCardModel';
+import { InternationalRateCard } from '../models/internationalRateCardModel';
 import { DeliveryTypePincode } from '../models/deliveryTypePincodeModel';
 import { AuditLog } from '../models/auditLogModel';
 import { AppError } from '../lib/AppError';
@@ -12,7 +13,13 @@ import { calculateFreight, FreightInput } from '../lib/freightCalculator';
 import { type DeliveryType } from '../constants/deliveryTypes';
 import { ORDER_STATUS, TRACKING_SOURCE, OrderStatus, TrackingSource } from '../constants/order';
 import { AUDIT_ACTIONS } from '../constants/auditActions';
+import { DOCUMENT_TYPES, DocumentType } from '../constants/internationalShipment';
+import { missingDocuments, requiredDocumentsFor } from '../lib/internationalDocuments';
+import { uploadToPath, deleteFile } from '../lib/storage';
+import { InternationalOrderInput, AdminInternationalOrderInput } from '../validators/orderValidator';
 import orderTrackingService from './orderTrackingService';
+
+const INTERNATIONAL_DOC_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
 async function getRateCardForClient(clientId: string, orderType: DeliveryType): Promise<IRateCard | null> {
   const user = await User.findById(clientId).select('rateCardAssignments');
@@ -118,7 +125,12 @@ function toBulkEntry(row: number, order: IOrder, sourceRow: BulkOrderRow): BulkC
   };
 }
 
-const toPublicOrder = (order: IOrder) => ({
+function maskAadhaar(aadhaar: string): string {
+  if (!aadhaar || aadhaar.length < 4) return 'XXXX XXXX XXXX';
+  return `XXXX XXXX ${aadhaar.slice(-4)}`;
+}
+
+const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean } = {}) => ({
   id:            String(order._id),
   orderNumber:   order.orderNumber,
   orderType:     order.orderType,
@@ -142,9 +154,23 @@ const toPublicOrder = (order: IOrder) => ({
   estimatedFreight: order.estimatedFreight,
   originZone:       order.originZone,
   destZone:         order.destZone,
+  selectedRateCardId: order.selectedRateCardId ? String(order.selectedRateCardId) : null,
+  selectedPartner:    order.selectedPartner ?? null,
+  selectedProduct:    order.selectedProduct ?? null,
   placedByAdmin:    order.placedByAdmin,
   notes:            order.notes,
   createdAt:        order.createdAt,
+
+  // International fields — null for domestic orders
+  internationalSubtype: order.internationalSubtype ?? null,
+  shipper: order.shipper
+    ? { aadhaarNumber: opts.unmaskAadhaar ? order.shipper.aadhaarNumber : maskAadhaar(order.shipper.aadhaarNumber) }
+    : null,
+  consignee:         order.consignee ?? null,
+  lineItems:         order.lineItems ?? [],
+  invoice:           order.invoice ?? null,
+  hasDangerousGoods: order.hasDangerousGoods ?? false,
+  documents:         order.documents ?? [],
 });
 
 class OrderService {
@@ -353,7 +379,7 @@ class OrderService {
     ]);
 
     return {
-      data: orders.map(toPublicOrder),
+      data: orders.map((o) => toPublicOrder(o)),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -522,7 +548,7 @@ class OrderService {
 
   async getOrderById(
     orderId: string,
-    opts: { endClientId?: string; populateChangedBy?: boolean } = {},
+    opts: { endClientId?: string; populateChangedBy?: boolean; unmaskAadhaar?: boolean } = {},
   ) {
     const filter: Record<string, unknown> = { _id: orderId, deletedAt: null };
     if (opts.endClientId) filter.endClientId = new mongoose.Types.ObjectId(opts.endClientId);
@@ -535,7 +561,7 @@ class OrderService {
       { populateChangedBy: opts.populateChangedBy },
     );
 
-    return { order: toPublicOrder(order), tracking };
+    return { order: toPublicOrder(order, { unmaskAadhaar: opts.unmaskAadhaar }), tracking };
   }
 
   /**
@@ -570,10 +596,6 @@ class OrderService {
       note?:          string;
     },
   ) {
-    if (opts.source === TRACKING_SOURCE.SYSTEM) {
-      throw AppError.badRequest('source "system" is reserved for order creation');
-    }
-
     const order = await Order.findOne({ _id: orderId, deletedAt: null });
     if (!order) throw AppError.notFound('Order');
 
@@ -608,6 +630,302 @@ class OrderService {
     }
 
     return { order: toPublicOrder(order), tracking };
+  }
+
+  // ── International booking ─────────────────────────────────────────────────
+
+  /**
+   * Recompute invoice totals from line items. Used on create — the user-supplied
+   * values are advisory; the server is authoritative.
+   */
+  private deriveInvoiceTotals(lineItems: InternationalOrderInput['lineItems']) {
+    let totalBoxes  = 0;
+    let totalAmount = 0;
+    const enriched  = lineItems.map((item) => {
+      const productValue = item.units * item.unitPrice;
+      totalBoxes  += item.noOfBoxes;
+      totalAmount += productValue;
+      return { ...item, productValue };
+    });
+    return { enrichedLineItems: enriched, totalBoxes, totalAmount };
+  }
+
+  private async createInternationalOrderCore(
+    endClientId:    string,
+    data:           InternationalOrderInput,
+    opts:           { placedByAdmin: boolean; placedBy?: string },
+  ) {
+    const { enrichedLineItems, totalBoxes, totalAmount } = this.deriveInvoiceTotals(data.lineItems);
+
+    const orderNumber = await generateOrderNumber();
+
+    const order = await Order.create({
+      orderNumber,
+      endClientId:   new mongoose.Types.ObjectId(endClientId),
+      orderType:     'international',
+      paymentMode:   data.paymentMode,
+      orderAmount:   totalAmount,
+      codAmount:     data.paymentMode === 'cod' ? (data.codAmount ?? 0) : 0,
+
+      // Domestic-shape fields kept consistent for list pages
+      pickup: {
+        companyName: null,
+        phone:       data.shipper.mobile,
+        email:       data.shipper.email,
+        line1:       data.shipper.line1,
+        line2:       data.shipper.line2 ?? null,
+        city:        data.shipper.city,
+        state:       data.shipper.state,
+        pincode:     data.shipper.pincode,
+        country:     data.shipper.country ?? 'India',
+      },
+      recipient: {
+        name:  data.consignee.name,
+        phone: data.consignee.mobile,
+        address: {
+          line1:   data.consignee.line1,
+          line2:   data.consignee.line2 ?? null,
+          city:    data.consignee.city,
+          state:   data.consignee.state ?? '',
+          pincode: data.consignee.postalCode,
+          country: data.consignee.countryIso2,
+        },
+      },
+      package: {
+        // Aggregated weight from line items so list pages still show something useful
+        weightGrams: enrichedLineItems.reduce((sum, li) => sum + li.weightGrams, 0),
+        dimensions:  null,
+        description: data.invoice.description,
+      },
+
+      sku:          data.sku ?? null,
+      channelName:  data.channelName ?? null,
+      shipmentType: 'forward',
+      noOfBoxes:    totalBoxes,
+
+      // International-specific
+      internationalSubtype: data.internationalSubtype,
+      shipper:              { aadhaarNumber: data.shipper.aadhaarNumber },
+      consignee: {
+        name:        data.consignee.name,
+        line1:       data.consignee.line1,
+        line2:       data.consignee.line2 ?? null,
+        city:        data.consignee.city,
+        state:       data.consignee.state ?? null,
+        postalCode:  data.consignee.postalCode,
+        countryIso2: data.consignee.countryIso2.toUpperCase(),
+        mobile:      data.consignee.mobile,
+        email:       data.consignee.email,
+      },
+      lineItems: enrichedLineItems,
+      invoice: {
+        number:       data.invoice.number,
+        date:         data.invoice.date,
+        description:  data.invoice.description,
+        totalBoxes,
+        totalAmount,
+        isGstInvoice: data.invoice.isGstInvoice,
+      },
+      hasDangerousGoods: data.hasDangerousGoods,
+      documents:         [],
+
+      // Populated from the selected international rate card quote when the user
+      // compares & selects a partner; null if pricing was skipped.
+      estimatedFreight:   data.selectedFreightTotal ?? null,
+      originZone:         null,
+      destZone:           null,
+      selectedRateCardId: data.selectedRateCardId ? new mongoose.Types.ObjectId(data.selectedRateCardId) : null,
+      selectedPartner:    data.selectedPartner ?? null,
+      selectedProduct:    data.selectedProduct ?? null,
+
+      placedByAdmin: opts.placedByAdmin,
+      placedBy:      opts.placedBy ? new mongoose.Types.ObjectId(opts.placedBy) : null,
+      notes:         data.notes ?? null,
+    });
+
+    await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
+    return toPublicOrder(order);
+  }
+
+  async createInternationalOrder(endClientId: string, data: InternationalOrderInput) {
+    return this.createInternationalOrderCore(endClientId, data, { placedByAdmin: false });
+  }
+
+  async createInternationalOrderForClient(adminId: string, data: AdminInternationalOrderInput) {
+    const client = await User.findOne({ _id: data.endClientId, role: ROLES.END_CLIENT, deletedAt: null });
+    if (!client) throw AppError.notFound('Client');
+
+    const { endClientId, ...rest } = data;
+    const order = await this.createInternationalOrderCore(endClientId, rest, {
+      placedByAdmin: true,
+      placedBy:      adminId,
+    });
+
+    await AuditLog.create({
+      action:      AUDIT_ACTIONS.ORDER_PLACED_FOR_CLIENT,
+      performedBy: new mongoose.Types.ObjectId(adminId),
+      targetId:    new mongoose.Types.ObjectId(order.id),
+      targetModel: 'Order',
+      details:     { orderNumber: order.orderNumber, orderType: 'international', endClientId },
+    });
+
+    return order;
+  }
+
+  /**
+   * Loads an international order and verifies the caller has access.
+   * Throws NOT_FOUND if missing or not owned (client) and FORBIDDEN if not international.
+   */
+  private async loadInternationalOrder(orderId: string, requesterId: string, scope: 'client' | 'admin') {
+    const filter: Record<string, unknown> = { _id: orderId, deletedAt: null };
+    if (scope === 'client') filter.endClientId = new mongoose.Types.ObjectId(requesterId);
+    const order = await Order.findOne(filter);
+    if (!order) throw AppError.notFound('Order');
+    if (order.orderType !== 'international') {
+      throw AppError.badRequest('This endpoint only accepts international orders');
+    }
+    return order;
+  }
+
+  async addInternationalDocument(
+    orderId:     string,
+    type:        DocumentType,
+    file:        { buffer: Buffer; originalName: string; mimetype: string; size: number },
+    requesterId: string,
+    scope:       'client' | 'admin',
+  ) {
+    if (file.size > INTERNATIONAL_DOC_MAX_BYTES) {
+      throw AppError.badRequest('File must not exceed 10 MB');
+    }
+    if (!/^(application\/pdf|image\/(png|jpe?g))$/.test(file.mimetype)) {
+      throw AppError.badRequest('Only PDF, PNG or JPG files are allowed');
+    }
+
+    const order = await this.loadInternationalOrder(orderId, requesterId, scope);
+
+    if (!order.internationalSubtype || !order.invoice) {
+      throw AppError.badRequest('Order is missing international metadata');
+    }
+    const allowed = new Set(requiredDocumentsFor({
+      subtype:           order.internationalSubtype,
+      isGstInvoice:      order.invoice.isGstInvoice,
+      hasDangerousGoods: order.hasDangerousGoods,
+    }));
+    if (!allowed.has(type)) {
+      throw AppError.badRequest(`Document type "${type}" is not required for this order`);
+    }
+
+    // Replace existing doc of the same type
+    const existing = (order.documents ?? []).find(d => d.type === type);
+    if (existing) {
+      try { await deleteFile(existing.filePath); } catch { /* best-effort */ }
+      order.documents = order.documents.filter(d => d.type !== type);
+    }
+
+    let filePath: string;
+    try {
+      filePath = await uploadToPath(
+        `orders/${String(order._id)}`,
+        type,
+        file.buffer,
+        file.originalName,
+        file.mimetype,
+      );
+    } catch (err) {
+      console.error('Document storage upload failed:', err);
+      throw new AppError(
+        'INTERNAL_SERVER_ERROR',
+        'File storage is currently unavailable. Please try again shortly (if this persists, the storage backend may be paused or misconfigured).',
+        503,
+      );
+    }
+
+    const newDoc = {
+      type,
+      fileName:   file.originalName,
+      filePath,
+      fileSize:   file.size,
+      mimeType:   file.mimetype,
+      uploadedAt: new Date(),
+    };
+    order.documents.push(newDoc);
+    await order.save();
+    return newDoc;
+  }
+
+  async removeInternationalDocument(
+    orderId:     string,
+    type:        DocumentType,
+    requesterId: string,
+    scope:       'client' | 'admin',
+  ) {
+    const order = await this.loadInternationalOrder(orderId, requesterId, scope);
+    if (order.status !== ORDER_STATUS.CREATED) {
+      throw AppError.badRequest('Documents can only be removed before the order is submitted');
+    }
+
+    const existing = (order.documents ?? []).find(d => d.type === type);
+    if (!existing) throw AppError.notFound('Document');
+
+    try { await deleteFile(existing.filePath); } catch { /* best-effort */ }
+    order.documents = order.documents.filter(d => d.type !== type);
+    await order.save();
+  }
+
+  /**
+   * Validates the required-document set and transitions the order from
+   * 'created' → 'manifested'. Phase 1 terminal status — M3 partner adapters
+   * will progress further.
+   */
+  async submitInternationalOrder(
+    orderId:     string,
+    requesterId: string,
+    scope:       'client' | 'admin',
+  ) {
+    const order = await this.loadInternationalOrder(orderId, requesterId, scope);
+
+    if (order.status !== ORDER_STATUS.CREATED) {
+      throw AppError.conflict(`Order has already been submitted (status: ${order.status})`);
+    }
+
+    const missing = missingDocuments(
+      {
+        subtype:           order.internationalSubtype!,
+        isGstInvoice:      order.invoice!.isGstInvoice,
+        hasDangerousGoods: order.hasDangerousGoods,
+      },
+      (order.documents ?? []).map(d => d.type),
+    );
+    if (missing.length > 0) {
+      throw AppError.badRequest(`Missing required documents: ${missing.join(', ')}`);
+    }
+
+    // Rate-selection drift guard: if a rate was selected at booking time, ensure
+    // the chosen card is still active and within its effective window. Tariffs get
+    // reissued (a newer card supersedes and deactivates the old one), so a stale
+    // selection must be re-picked rather than silently shipped at an expired price.
+    if (order.selectedRateCardId) {
+      const now = new Date();
+      const card = await InternationalRateCard.findOne({
+        _id:       order.selectedRateCardId,
+        isActive:  true,
+        deletedAt: null,
+        effectiveFrom: { $lte: now },
+        $or: [{ effectiveTo: null }, { effectiveTo: { $gte: now } }],
+      });
+      if (!card) {
+        throw AppError.conflict(
+          'The selected shipping rate is no longer available (the tariff was updated). Please re-compare rates and select again.',
+        );
+      }
+    }
+
+    const result = await this.updateOrderStatus(orderId, ORDER_STATUS.MANIFESTED, {
+      source:    scope === 'admin' ? TRACKING_SOURCE.ADMIN : TRACKING_SOURCE.SYSTEM,
+      changedBy: scope === 'admin' ? requesterId : undefined,
+      note:      'International booking submitted',
+    });
+    return result;
   }
 
   private buildOrderFromRow(row: BulkOrderRow) {
