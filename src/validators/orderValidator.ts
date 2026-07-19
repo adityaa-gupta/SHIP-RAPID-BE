@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { DELIVERY_TYPES } from '../constants/deliveryTypes';
 import { ORDER_STATUS } from '../constants/order';
+import { INTERNATIONAL_SUBTYPES, DOCUMENT_TYPES } from '../constants/internationalShipment';
 
-const ORDER_STATUS_VALUES = Object.values(ORDER_STATUS) as [string, ...string[]];
+const ORDER_STATUS_VALUES         = Object.values(ORDER_STATUS) as [string, ...string[]];
+const INTERNATIONAL_SUBTYPE_VALUES = Object.values(INTERNATIONAL_SUBTYPES) as [string, ...string[]];
+const DOCUMENT_TYPE_VALUES         = Object.values(DOCUMENT_TYPES) as [string, ...string[]];
 
 const addressSchema = z.object({
   line1:   z.string().min(1, 'Address is required').trim(),
@@ -161,7 +164,88 @@ export const updateOrderStatusSchema = z.object({
   note:   z.string().trim().min(1, 'Note is required').max(500, 'Note must be 500 chars or fewer'),
 });
 
-export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
+// ── International booking schemas ────────────────────────────────────────────
+
+const lineItemSchema = z.object({
+  description:  z.string().min(1, 'Description is required').trim(),
+  hsnCode:      z.string().min(1, 'HSN code is required').trim(),
+  noOfBoxes:    z.number().int().positive('No. of boxes must be > 0'),
+  units:        z.number().int().positive('Units must be > 0'),
+  unitPrice:    z.number().positive('Unit price must be > 0'),
+  weightGrams:  z.number().positive('Weight must be > 0'),
+  dimensions:   dimensionsSchema,
+});
+
+const shipperSchema = z.object({
+  name:           z.string().min(1, 'Shipper name is required').trim(),
+  line1:          z.string().min(1, 'Shipper address is required').trim(),
+  line2:          z.string().optional(),
+  city:           z.string().min(1, 'Shipper city is required').trim(),
+  state:          z.string().min(1, 'Shipper state is required').trim(),
+  pincode:        z.string().regex(/^\d{6}$/, 'Shipper pincode must be 6 digits'),
+  country:        z.string().optional().default('India'),
+  mobile:         z.string().regex(/^\d{10}$/, 'Shipper mobile must be 10 digits'),
+  email:          z.string().email('Invalid shipper email'),
+  aadhaarNumber:  z.string().regex(/^\d{12}$/, 'Aadhaar must be 12 digits'),
+});
+
+const consigneeSchema = z.object({
+  name:        z.string().min(1, 'Consignee name is required').trim(),
+  line1:       z.string().min(1, 'Consignee address is required').trim(),
+  line2:       z.string().optional(),
+  city:        z.string().min(1, 'Consignee city is required').trim(),
+  state:       z.string().optional(),
+  postalCode:  z.string().min(1, 'Postal code is required').trim(),
+  countryIso2: z.string().regex(/^[A-Za-z]{2}$/, 'Country must be a 2-letter ISO code'),
+  mobile:      z.string().min(5, 'Mobile is required').trim(),
+  email:       z.string().email('Invalid consignee email'),
+});
+
+const invoiceSchema = z.object({
+  number:       z.string().min(1, 'Invoice number is required').trim(),
+  date:         z.coerce.date({ error: 'Invoice date is required' }),
+  description:  z.string().min(1, 'Invoice description is required').trim(),
+  totalBoxes:   z.number().int().positive().optional(),   // server recomputes
+  totalAmount:  z.number().positive().optional(),         // server recomputes
+  isGstInvoice: z.boolean(),
+});
+
+export const internationalOrderSchema = z.object({
+  paymentMode:          z.enum(['cod', 'prepaid']),
+  codAmount:            z.number().min(0).default(0),
+
+  internationalSubtype: z.enum(INTERNATIONAL_SUBTYPE_VALUES, 'Invalid international subtype'),
+
+  shipper:              shipperSchema,
+  consignee:            consigneeSchema,
+  lineItems:            z.array(lineItemSchema).min(1, 'At least one line item is required'),
+  invoice:              invoiceSchema,
+  hasDangerousGoods:    z.boolean(),
+
+  sku:                  z.string().optional(),
+  channelName:          z.string().optional(),
+  notes:                z.string().optional(),
+
+  // Selected international rate card (compare-then-select). Optional so the
+  // booking still works if the user skips pricing.
+  selectedRateCardId:   z.string().optional(),
+  selectedPartner:      z.string().optional(),
+  selectedProduct:      z.string().optional(),
+  selectedFreightTotal: z.number().optional(),
+});
+
+export const adminInternationalOrderSchema = internationalOrderSchema.extend({
+  endClientId: z.string().min(1, 'Client is required'),
+});
+
+export const uploadDocumentSchema = z.object({
+  type: z.enum(DOCUMENT_TYPE_VALUES, 'Invalid document type'),
+});
+
+export type UpdateOrderStatusInput      = z.infer<typeof updateOrderStatusSchema>;
+export type InternationalOrderInput     = z.infer<typeof internationalOrderSchema>;
+export type AdminInternationalOrderInput = z.infer<typeof adminInternationalOrderSchema>;
+export type UploadDocumentInput          = z.infer<typeof uploadDocumentSchema>;
 export type CreateOrderInput      = z.infer<typeof createOrderSchema>;
 export type AdminCreateOrderInput = z.infer<typeof adminCreateOrderSchema>;
 export type BulkOrderRow          = z.infer<typeof bulkOrderRowSchema>;

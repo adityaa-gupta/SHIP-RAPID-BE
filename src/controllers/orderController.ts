@@ -2,8 +2,18 @@ import * as XLSX from 'xlsx';
 import { Request, Response } from 'express';
 import orderService from '../services/orderService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
-import { createOrderSchema, adminCreateOrderSchema, bulkOrderRowSchema, estimateRateSchema, updateOrderStatusSchema } from '../validators/orderValidator';
+import {
+  createOrderSchema,
+  adminCreateOrderSchema,
+  bulkOrderRowSchema,
+  estimateRateSchema,
+  updateOrderStatusSchema,
+  internationalOrderSchema,
+  adminInternationalOrderSchema,
+  uploadDocumentSchema,
+} from '../validators/orderValidator';
 import { TRACKING_SOURCE, OrderStatus } from '../constants/order';
+import { DocumentType } from '../constants/internationalShipment';
 import { AppError } from '../lib/AppError';
 
 const MAX_BULK_ROWS = 1000;
@@ -163,13 +173,112 @@ export const adminGetOrder = async (req: Request, res: Response): Promise<void> 
   try {
     const { order, tracking } = await orderService.getOrderById(
       req.params.id as string,
-      { populateChangedBy: true },
+      { populateChangedBy: true, unmaskAadhaar: true },
     );
     successResponse(res, { order, tracking });
   } catch (error) {
     handleError(res, error, 'adminGetOrder');
   }
 };
+
+// ── International booking ──────────────────────────────────────────────────
+
+export const createInternationalOrder = async (req: Request, res: Response): Promise<void> => {
+  const parsed = internationalOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    const order = await orderService.createInternationalOrder(req.user!.id, parsed.data);
+    successResponse(res, { order }, null, 201);
+  } catch (error) {
+    handleError(res, error, 'createInternationalOrder');
+  }
+};
+
+export const adminCreateInternationalOrder = async (req: Request, res: Response): Promise<void> => {
+  const parsed = adminInternationalOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    const order = await orderService.createInternationalOrderForClient(req.user!.id, parsed.data);
+    successResponse(res, { order }, null, 201);
+  } catch (error) {
+    handleError(res, error, 'adminCreateInternationalOrder');
+  }
+};
+
+function buildDocumentUploadHandler(scope: 'client' | 'admin') {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!req.file) {
+      errorResponse(res, 'VALIDATION_FAILED', 'No file uploaded', null, 400);
+      return;
+    }
+    const parsed = uploadDocumentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      errorResponse(res, 'VALIDATION_FAILED', 'Invalid document type', parsed.error.format(), 400);
+      return;
+    }
+    try {
+      const doc = await orderService.addInternationalDocument(
+        req.params.id as string,
+        parsed.data.type as DocumentType,
+        {
+          buffer:       req.file.buffer,
+          originalName: req.file.originalname,
+          mimetype:     req.file.mimetype,
+          size:         req.file.size,
+        },
+        req.user!.id,
+        scope,
+      );
+      successResponse(res, { document: doc }, null, 201);
+    } catch (error) {
+      handleError(res, error, `${scope}UploadDocument`);
+    }
+  };
+}
+
+function buildDocumentRemoveHandler(scope: 'client' | 'admin') {
+  return async (req: Request, res: Response): Promise<void> => {
+    try {
+      await orderService.removeInternationalDocument(
+        req.params.id as string,
+        req.params.type as DocumentType,
+        req.user!.id,
+        scope,
+      );
+      successResponse(res, { removed: true });
+    } catch (error) {
+      handleError(res, error, `${scope}RemoveDocument`);
+    }
+  };
+}
+
+function buildSubmitHandler(scope: 'client' | 'admin') {
+  return async (req: Request, res: Response): Promise<void> => {
+    try {
+      const result = await orderService.submitInternationalOrder(
+        req.params.id as string,
+        req.user!.id,
+        scope,
+      );
+      successResponse(res, result);
+    } catch (error) {
+      handleError(res, error, `${scope}SubmitInternational`);
+    }
+  };
+}
+
+export const uploadInternationalDocument      = buildDocumentUploadHandler('client');
+export const adminUploadInternationalDocument = buildDocumentUploadHandler('admin');
+export const removeInternationalDocument      = buildDocumentRemoveHandler('client');
+export const adminRemoveInternationalDocument = buildDocumentRemoveHandler('admin');
+export const submitInternationalOrder         = buildSubmitHandler('client');
+export const adminSubmitInternationalOrder    = buildSubmitHandler('admin');
 
 export const adminUpdateOrderStatus = async (req: Request, res: Response): Promise<void> => {
   const parsed = updateOrderStatusSchema.safeParse(req.body);

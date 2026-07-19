@@ -1,6 +1,31 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { ORDER_STATUS, PAYMENT_MODE, SHIPMENT_TYPE, OrderStatus, PaymentMode, ShipmentType } from '../constants/order';
 import { DELIVERY_TYPES, type DeliveryType } from '../constants/deliveryTypes';
+import { INTERNATIONAL_SUBTYPES, DOCUMENT_TYPES, InternationalSubtype, DocumentType } from '../constants/internationalShipment';
+
+export interface IOrderLineItem {
+  description:  string;
+  hsnCode:      string;
+  noOfBoxes:    number;
+  units:        number;
+  unitPrice:    number;
+  productValue: number;  // server-derived = units × unitPrice
+  weightGrams:  number;
+  dimensions: {
+    length: number;
+    width:  number;
+    height: number;
+  };
+}
+
+export interface IOrderDocument {
+  type:       DocumentType;
+  fileName:   string;
+  filePath:   string;  // Supabase Storage public URL
+  fileSize:   number;
+  mimeType:   string;
+  uploadedAt: Date;
+}
 
 export interface IOrder extends Document {
   orderNumber: string;
@@ -70,6 +95,10 @@ export interface IOrder extends Document {
   originZone: string | null;
   destZone: string | null;
 
+  selectedRateCardId: mongoose.Types.ObjectId | null;
+  selectedPartner: string | null;
+  selectedProduct: string | null;
+
   qcRequired: boolean;
   placedByAdmin: boolean;
   placedBy: mongoose.Types.ObjectId | null;
@@ -77,6 +106,34 @@ export interface IOrder extends Document {
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+
+  // International booking fields (null for domestic orders)
+  internationalSubtype: InternationalSubtype | null;
+  shipper: {
+    aadhaarNumber: string;  // 12 digits — TODO: encrypt at rest (PHASE 2)
+  } | null;
+  consignee: {
+    name:        string;
+    line1:       string;
+    line2:       string | null;
+    city:        string;
+    state:       string | null;
+    postalCode:  string;
+    countryIso2: string;
+    mobile:      string;
+    email:       string;
+  } | null;
+  lineItems: IOrderLineItem[];
+  invoice: {
+    number:       string;
+    date:         Date;
+    description:  string;
+    totalBoxes:   number;
+    totalAmount:  number;
+    isGstInvoice: boolean;
+  } | null;
+  hasDangerousGoods: boolean;
+  documents: IOrderDocument[];
 }
 
 const orderSchema = new Schema<IOrder>(
@@ -156,11 +213,96 @@ const orderSchema = new Schema<IOrder>(
     originZone:       { type: String, default: null },
     destZone:         { type: String, default: null },
 
+    // Selected international rate card (compare-then-select on the booking wizard)
+    selectedRateCardId: { type: Schema.Types.ObjectId, ref: 'InternationalRateCard', default: null },
+    selectedPartner:    { type: String, default: null },
+    selectedProduct:    { type: String, default: null },
+
     qcRequired:    { type: Boolean, default: false },
     placedByAdmin: { type: Boolean, default: false },
     placedBy:      { type: Schema.Types.ObjectId, ref: 'User', default: null },
     notes:         { type: String, default: null },
     deletedAt:     { type: Date, default: null },
+
+    // ── International booking fields ─────────────────────────────────────────
+    internationalSubtype: {
+      type:    String,
+      enum:    [...Object.values(INTERNATIONAL_SUBTYPES), null],
+      default: null,
+    },
+    shipper: {
+      type: new Schema(
+        { aadhaarNumber: { type: String, required: true, trim: true } },
+        { _id: false },
+      ),
+      default: null,
+    },
+    consignee: {
+      type: new Schema(
+        {
+          name:        { type: String, required: true, trim: true },
+          line1:       { type: String, required: true, trim: true },
+          line2:       { type: String, default: null },
+          city:        { type: String, required: true, trim: true },
+          state:       { type: String, default: null },
+          postalCode:  { type: String, required: true, trim: true },
+          countryIso2: { type: String, required: true, trim: true, uppercase: true },
+          mobile:      { type: String, required: true, trim: true },
+          email:       { type: String, required: true, trim: true, lowercase: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    lineItems: {
+      type: [new Schema<IOrderLineItem>(
+        {
+          description:  { type: String, required: true, trim: true },
+          hsnCode:      { type: String, required: true, trim: true },
+          noOfBoxes:    { type: Number, required: true },
+          units:        { type: Number, required: true },
+          unitPrice:    { type: Number, required: true },
+          productValue: { type: Number, required: true },
+          weightGrams:  { type: Number, required: true },
+          dimensions: {
+            length: { type: Number, required: true },
+            width:  { type: Number, required: true },
+            height: { type: Number, required: true },
+          },
+        },
+        { _id: false },
+      )],
+      default: [],
+    },
+    invoice: {
+      type: new Schema(
+        {
+          number:       { type: String, required: true, trim: true },
+          date:         { type: Date, required: true },
+          description:  { type: String, required: true, trim: true },
+          totalBoxes:   { type: Number, required: true },
+          totalAmount:  { type: Number, required: true },
+          isGstInvoice: { type: Boolean, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    hasDangerousGoods: { type: Boolean, default: false },
+    documents: {
+      type: [new Schema<IOrderDocument>(
+        {
+          type:       { type: String, enum: Object.values(DOCUMENT_TYPES), required: true },
+          fileName:   { type: String, required: true },
+          filePath:   { type: String, required: true },
+          fileSize:   { type: Number, required: true },
+          mimeType:   { type: String, required: true },
+          uploadedAt: { type: Date, default: Date.now },
+        },
+        { _id: false },
+      )],
+      default: [],
+    },
   },
   { timestamps: true },
 );

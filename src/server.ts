@@ -16,6 +16,11 @@ import reportRoutes from './routes/reportRoutes';
 import rateCardRoutes from './routes/rateCardRoutes';
 import pincodeRoutes from './routes/pincodeRoutes';
 import deliveryTypeRoutes from './routes/deliveryTypeRoutes';
+import {
+  intlRateCardAdminRouter,
+  intlOdaAdminRouter,
+  intlQuotesRouter,
+} from './routes/internationalRateCardRoutes';
 import loggerMiddleware from './middlewares/loggerMiddleware';
 import { initMailer } from './lib/mailer';
 
@@ -36,6 +41,9 @@ app.use('/api/v1/orders', orderRouter);
 app.use('/api/v1/admin/orders', adminOrderRouter);
 app.use('/api/v1/admin/reports', reportRoutes);
 app.use('/api/v1/admin/rate-cards', rateCardRoutes);
+app.use('/api/v1/admin/international-rate-cards', intlRateCardAdminRouter);
+app.use('/api/v1/admin/international-oda', intlOdaAdminRouter);
+app.use('/api/v1/international', intlQuotesRouter);
 app.use('/api/v1/pincodes', pincodeRoutes);
 app.use('/api/v1/admin/delivery-types', deliveryTypeRoutes);
 
