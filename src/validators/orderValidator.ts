@@ -208,6 +208,12 @@ const invoiceSchema = z.object({
   totalBoxes:   z.number().int().positive().optional(),   // server recomputes
   totalAmount:  z.number().positive().optional(),         // server recomputes
   isGstInvoice: z.boolean(),
+  lutNumber:    z.string().trim().optional(),
+}).superRefine((inv, ctx) => {
+  // LUT number is mandatory for Non-GST invoices.
+  if (inv.isGstInvoice === false && !inv.lutNumber) {
+    ctx.addIssue({ code: 'custom', path: ['lutNumber'], message: 'LUT number is required for Non-GST invoices' });
+  }
 });
 
 export const internationalOrderSchema = z.object({

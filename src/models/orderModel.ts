@@ -131,6 +131,7 @@ export interface IOrder extends Document {
     totalBoxes:   number;
     totalAmount:  number;
     isGstInvoice: boolean;
+    lutNumber:    string | null;
   } | null;
   hasDangerousGoods: boolean;
   documents: IOrderDocument[];
@@ -283,6 +284,7 @@ const orderSchema = new Schema<IOrder>(
           totalBoxes:   { type: Number, required: true },
           totalAmount:  { type: Number, required: true },
           isGstInvoice: { type: Boolean, required: true },
+          lutNumber:    { type: String, default: null, trim: true },
         },
         { _id: false },
       ),

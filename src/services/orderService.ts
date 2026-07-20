@@ -686,7 +686,9 @@ class OrderService {
           line1:   data.consignee.line1,
           line2:   data.consignee.line2 ?? null,
           city:    data.consignee.city,
-          state:   data.consignee.state ?? '',
+          // State/Province is optional for international consignees, but the Order
+          // schema requires a non-empty string — fall back to city, then 'N/A'.
+          state:   data.consignee.state?.trim() || data.consignee.city || 'N/A',
           pincode: data.consignee.postalCode,
           country: data.consignee.countryIso2,
         },
@@ -725,6 +727,7 @@ class OrderService {
         totalBoxes,
         totalAmount,
         isGstInvoice: data.invoice.isGstInvoice,
+        lutNumber:    data.invoice.isGstInvoice ? null : (data.invoice.lutNumber ?? null),
       },
       hasDangerousGoods: data.hasDangerousGoods,
       documents:         [],
