@@ -144,7 +144,7 @@ const orderSchema = new Schema<IOrder>(
     status: {
       type: String,
       enum: Object.values(ORDER_STATUS),
-      default: ORDER_STATUS.CREATED,
+      default: ORDER_STATUS.NEW_ORDER,
       required: true,
     },
     paymentMode: {

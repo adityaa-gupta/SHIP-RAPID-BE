@@ -17,7 +17,8 @@
     "seed:intl-ups": "npx tsx scripts/seed-intl-ups.ts",
     "seed:intl-fedex": "npx tsx scripts/seed-intl-fedex.ts",
     "seed:intl-gpx": "npx tsx scripts/seed-intl-gpx-uk.ts",
-    "seed:intl-all": "npm run seed:intl-ups && npm run seed:intl-fedex && npm run seed:intl-gpx"
+    "seed:intl-all": "npm run seed:intl-ups && npm run seed:intl-fedex && npm run seed:intl-gpx",
+    "migrate:order-status": "npx tsx scripts/migrate-order-status.ts"
   },
   "keywords": [],
   "author": "",

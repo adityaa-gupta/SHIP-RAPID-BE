@@ -1,17 +1,17 @@
 import mongoose from 'mongoose';
 import { Order } from '../models/orderModel';
 import { User } from '../models/userModel';
-import { ORDER_STATUS } from '../constants/order';
+import { ORDER_STATUS_GROUPS, ORDER_STATUS_ORDER } from '../constants/order';
 import { ROLES } from '../constants/roles';
 
 export type GroupBy = 'day' | 'week' | 'month';
 
-const IN_TRANSIT_STATUSES = [
-  ORDER_STATUS.MANIFESTED,
-  ORDER_STATUS.PICKED_UP,
-  ORDER_STATUS.IN_TRANSIT,
-  ORDER_STATUS.OUT_FOR_DELIVERY,
-];
+// Semantic status buckets for reporting (the enum has no explicit delivered/
+// cancelled terminals — see ORDER_STATUS_GROUPS).
+const IN_TRANSIT_STATUSES = ORDER_STATUS_GROUPS.IN_TRANSIT;
+const DELIVERED_STATUSES  = ORDER_STATUS_GROUPS.DELIVERED;
+const RTO_STATUSES        = ORDER_STATUS_GROUPS.RTO;
+const EXCEPTION_STATUSES  = ORDER_STATUS_GROUPS.EXCEPTION;
 
 function dateGroupExpr(field: string, groupBy: GroupBy) {
   const date = `$${field}`;
@@ -51,14 +51,14 @@ class ReportService {
           $group: {
             _id:        null,
             totalOrders: { $sum: 1 },
-            delivered:   { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.DELIVERED] }, 1, 0] } },
-            rto:         { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.RTO_DELIVERED] }, 1, 0] } },
+            delivered:   { $sum: { $cond: [{ $in: ['$status', DELIVERED_STATUSES] }, 1, 0] } },
+            rto:         { $sum: { $cond: [{ $in: ['$status', RTO_STATUSES] }, 1, 0] } },
             inTransit:   { $sum: { $cond: [{ $in: ['$status', IN_TRANSIT_STATUSES] }, 1, 0] } },
             revenue:     { $sum: '$orderAmount' },
             codPending:  {
               $sum: {
                 $cond: [
-                  { $and: [{ $gt: ['$codAmount', 0] }, { $ne: ['$status', ORDER_STATUS.DELIVERED] }] },
+                  { $and: [{ $gt: ['$codAmount', 0] }, { $eq: [{ $in: ['$status', DELIVERED_STATUSES] }, false] }] },
                   '$codAmount',
                   0,
                 ],
@@ -174,8 +174,8 @@ class ReportService {
         $group: {
           _id:       dateGroupExpr('createdAt', groupBy),
           total:     { $sum: 1 },
-          delivered: { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.DELIVERED] }, 1, 0] } },
-          rto:       { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.RTO_DELIVERED] }, 1, 0] } },
+          delivered: { $sum: { $cond: [{ $in: ['$status', DELIVERED_STATUSES] }, 1, 0] } },
+          rto:       { $sum: { $cond: [{ $in: ['$status', RTO_STATUSES] }, 1, 0] } },
         },
       },
       {
@@ -202,11 +202,11 @@ class ReportService {
         $group: {
           _id:        '$recipient.address.state',
           total:      { $sum: 1 },
-          delivered:  { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.DELIVERED] }, 1, 0] } },
-          rto:        { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.RTO_DELIVERED] }, 1, 0] } },
+          delivered:  { $sum: { $cond: [{ $in: ['$status', DELIVERED_STATUSES] }, 1, 0] } },
+          rto:        { $sum: { $cond: [{ $in: ['$status', RTO_STATUSES] }, 1, 0] } },
           exceptions: {
             $sum: {
-              $cond: [{ $in: ['$status', [ORDER_STATUS.CANCELLED, ORDER_STATUS.LOST, ORDER_STATUS.EXCEPTION]] }, 1, 0],
+              $cond: [{ $in: ['$status', EXCEPTION_STATUSES] }, 1, 0],
             },
           },
         },
@@ -230,12 +230,7 @@ class ReportService {
   }
 
   async getStatusFunnel(from: Date, to: Date, clientId?: string) {
-    const FUNNEL_ORDER = [
-      ORDER_STATUS.CREATED, ORDER_STATUS.MANIFESTED, ORDER_STATUS.PICKED_UP,
-      ORDER_STATUS.IN_TRANSIT, ORDER_STATUS.OUT_FOR_DELIVERY, ORDER_STATUS.DELIVERED,
-      ORDER_STATUS.RTO_INITIATED, ORDER_STATUS.RTO_IN_TRANSIT, ORDER_STATUS.RTO_DELIVERED,
-      ORDER_STATUS.CANCELLED, ORDER_STATUS.LOST, ORDER_STATUS.EXCEPTION,
-    ];
+    const FUNNEL_ORDER = ORDER_STATUS_ORDER;
 
     const rows = await Order.aggregate([
       { $match: orderMatch(from, to, clientId) },

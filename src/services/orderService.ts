@@ -181,7 +181,7 @@ class OrderService {
   private async bootstrapTracking(orderId: mongoose.Types.ObjectId): Promise<void> {
     await orderTrackingService.recordEvent({
       orderId,
-      status: ORDER_STATUS.CREATED,
+      status: ORDER_STATUS.NEW_ORDER,
       source: TRACKING_SOURCE.SYSTEM,
     });
   }
@@ -863,7 +863,7 @@ class OrderService {
     scope:       'client' | 'admin',
   ) {
     const order = await this.loadInternationalOrder(orderId, requesterId, scope);
-    if (order.status !== ORDER_STATUS.CREATED) {
+    if (order.status !== ORDER_STATUS.NEW_ORDER) {
       throw AppError.badRequest('Documents can only be removed before the order is submitted');
     }
 
@@ -887,7 +887,7 @@ class OrderService {
   ) {
     const order = await this.loadInternationalOrder(orderId, requesterId, scope);
 
-    if (order.status !== ORDER_STATUS.CREATED) {
+    if (order.status !== ORDER_STATUS.NEW_ORDER) {
       throw AppError.conflict(`Order has already been submitted (status: ${order.status})`);
     }
 
@@ -923,7 +923,7 @@ class OrderService {
       }
     }
 
-    const result = await this.updateOrderStatus(orderId, ORDER_STATUS.MANIFESTED, {
+    const result = await this.updateOrderStatus(orderId, ORDER_STATUS.MANIFEST_GENERATED, {
       source:    scope === 'admin' ? TRACKING_SOURCE.ADMIN : TRACKING_SOURCE.SYSTEM,
       changedBy: scope === 'admin' ? requesterId : undefined,
       note:      'International booking submitted',
