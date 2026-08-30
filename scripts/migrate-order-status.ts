@@ -17,11 +17,11 @@ const MAP: Record<string, string> = {
   picked_up:        'ORDER_SHIPPED',
   in_transit:       'AWB_ACTIVATED',
   out_for_delivery: 'DELIVERY_ATTEMPTED',
-  delivered:        'DELIVERY_ATTEMPTED',        // no DELIVERED in new set
+  delivered:        'DELIVERED',
   rto_initiated:    'FAILED_DELIVERY_ATTEMPTED',
   rto_in_transit:   'RTO_IN_TRANSIT',
   rto_delivered:    'RETURNED_TO_ORIGIN',
-  cancelled:        'NEW_ORDER',                 // no CANCELLED in new set
+  cancelled:        'CANCELLED',
   lost:             'RTO_IN_TRANSIT',            // no LOST in new set
   exception:        'FAILED_DELIVERY_ATTEMPTED', // no EXCEPTION in new set
 };

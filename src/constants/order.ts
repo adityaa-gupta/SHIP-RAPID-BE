@@ -12,9 +12,11 @@ export const ORDER_STATUS = {
   ORDER_SHIPPED:             'ORDER_SHIPPED',
   AWB_ACTIVATED:             'AWB_ACTIVATED',
   DELIVERY_ATTEMPTED:        'DELIVERY_ATTEMPTED',
+  DELIVERED:                 'DELIVERED',
   FAILED_DELIVERY_ATTEMPTED: 'FAILED_DELIVERY_ATTEMPTED',
   RTO_IN_TRANSIT:            'RTO_IN_TRANSIT',
   RETURNED_TO_ORIGIN:        'RETURNED_TO_ORIGIN',
+  CANCELLED:                 'CANCELLED',
 } as const;
 
 // Pipeline order — used for the status funnel report and the FE status dropdown.
@@ -30,16 +32,16 @@ export const ORDER_STATUS_ORDER = [
   ORDER_STATUS.ORDER_SHIPPED,
   ORDER_STATUS.AWB_ACTIVATED,
   ORDER_STATUS.DELIVERY_ATTEMPTED,
+  ORDER_STATUS.DELIVERED,
   ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED,
   ORDER_STATUS.RTO_IN_TRANSIT,
   ORDER_STATUS.RETURNED_TO_ORIGIN,
+  ORDER_STATUS.CANCELLED,
 ] as const;
 
-// Semantic groupings for reports/KPIs. The new set has no explicit
-// DELIVERED/CANCELLED/LOST terminal states, so success is proxied by a completed
-// delivery attempt and the RTO group covers failed/return flows.
+// Semantic groupings for reports/KPIs.
 export const ORDER_STATUS_GROUPS = {
-  DELIVERED:  [ORDER_STATUS.DELIVERY_ATTEMPTED] as string[],
+  DELIVERED:  [ORDER_STATUS.DELIVERED] as string[],
   RTO:        [ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED, ORDER_STATUS.RTO_IN_TRANSIT, ORDER_STATUS.RETURNED_TO_ORIGIN] as string[],
   IN_TRANSIT: [
     ORDER_STATUS.COD_ORDER_CONFIRMED,
@@ -50,8 +52,9 @@ export const ORDER_STATUS_GROUPS = {
     ORDER_STATUS.MANIFEST_GENERATED,
     ORDER_STATUS.ORDER_SHIPPED,
     ORDER_STATUS.AWB_ACTIVATED,
+    ORDER_STATUS.DELIVERY_ATTEMPTED,
   ] as string[],
-  EXCEPTION:  [] as string[],
+  EXCEPTION:  [ORDER_STATUS.CANCELLED] as string[],
 } as const;
 
 export const PAYMENT_MODE = {
