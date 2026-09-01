@@ -6,6 +6,7 @@ import {
   createOrderSchema,
   adminCreateOrderSchema,
   bulkOrderRowSchema,
+  bulkStatusRowSchema,
   estimateRateSchema,
   updateOrderStatusSchema,
   internationalOrderSchema,
@@ -299,6 +300,60 @@ export const adminUpdateOrderStatus = async (req: Request, res: Response): Promi
     successResponse(res, result);
   } catch (error) {
     handleError(res, error, 'adminUpdateOrderStatus');
+  }
+};
+
+// Bulk order-status update via uploaded spreadsheet (order_number | status | note).
+export const adminBulkUpdateOrderStatus = async (req: Request, res: Response): Promise<void> => {
+  if (!req.file) {
+    errorResponse(res, 'VALIDATION_FAILED', 'No file uploaded', null, 400);
+    return;
+  }
+  if (req.file.size > MAX_FILE_SIZE) {
+    errorResponse(res, 'VALIDATION_FAILED', 'File must not exceed 10 MB', null, 400);
+    return;
+  }
+
+  let rawRows: Record<string, unknown>[];
+  try {
+    rawRows = parseExcelBuffer(req.file.buffer);
+  } catch {
+    errorResponse(res, 'BULK_FILE_INVALID', 'Could not parse the uploaded file', null, 400);
+    return;
+  }
+
+  if (rawRows.length === 0) {
+    errorResponse(res, 'VALIDATION_FAILED', 'The file contains no data rows', null, 400);
+    return;
+  }
+  if (rawRows.length > MAX_BULK_ROWS) {
+    errorResponse(res, 'VALIDATION_FAILED', `Maximum ${MAX_BULK_ROWS} rows allowed per upload`, null, 400);
+    return;
+  }
+
+  const validRows: { row: number; data: import('../validators/orderValidator').BulkStatusRow }[] = [];
+  const failed: { row: number; errors: string[] }[] = [];
+
+  rawRows.forEach((raw, idx) => {
+    const result = bulkStatusRowSchema.safeParse(raw);
+    if (result.success) {
+      validRows.push({ row: idx + 2, data: result.data });
+    } else {
+      const errors = result.error.issues.map((i) => formatBulkError(String(i.path[0] ?? ''), i.message));
+      failed.push({ row: idx + 2, errors });
+    }
+  });
+
+  try {
+    const bulkResult = await orderService.bulkUpdateOrderStatus(req.user!.id, validRows);
+    successResponse(res, {
+      successCount: bulkResult.successCount,
+      failedCount:  bulkResult.failedCount + failed.length,
+      updated:      bulkResult.updated,
+      failed:       [...failed, ...bulkResult.failed].sort((a, b) => a.row - b.row),
+    }, null, 200);
+  } catch (error) {
+    handleError(res, error, 'adminBulkUpdateOrderStatus');
   }
 };
 

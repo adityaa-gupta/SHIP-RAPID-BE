@@ -8,7 +8,7 @@ import { AuditLog } from '../models/auditLogModel';
 import { AppError } from '../lib/AppError';
 import { ROLES } from '../constants/roles';
 import { toCsv } from '../lib/csvHelper';
-import { CreateOrderInput, AdminCreateOrderInput, BulkOrderRow } from '../validators/orderValidator';
+import { CreateOrderInput, AdminCreateOrderInput, BulkOrderRow, BulkStatusRow } from '../validators/orderValidator';
 import { calculateFreight, FreightInput } from '../lib/freightCalculator';
 import { type DeliveryType } from '../constants/deliveryTypes';
 import { ORDER_STATUS, TRACKING_SOURCE, OrderStatus, TrackingSource } from '../constants/order';
@@ -581,6 +581,45 @@ class OrderService {
   }
 
   /**
+   * Bulk admin status update from a parsed spreadsheet. Per-row + partial success:
+   * each row is applied independently through the single-writer updateOrderStatus,
+   * so a bad row never blocks the good ones. `row` numbers are 1-based data rows
+   * (caller adds the header offset).
+   */
+  async bulkUpdateOrderStatus(
+    adminId: string,
+    rows: { row: number; data: BulkStatusRow }[],
+  ) {
+    const updated: { row: number; orderNumber: string; status: string }[] = [];
+    const failed:  { row: number; errors: string[] }[] = [];
+
+    for (const { row, data } of rows) {
+      const order = await Order.findOne({ orderNumber: data.order_number.trim(), deletedAt: null });
+      if (!order) {
+        failed.push({ row, errors: [`Order ${data.order_number} not found`] });
+        continue;
+      }
+      if (order.status === data.status) {
+        failed.push({ row, errors: [`Order ${data.order_number} is already ${data.status}`] });
+        continue;
+      }
+      try {
+        await this.updateOrderStatus(String(order._id), data.status as OrderStatus, {
+          source:    TRACKING_SOURCE.ADMIN,
+          changedBy: adminId,
+          note:      data.note ?? 'Bulk status update',
+        });
+        updated.push({ row, orderNumber: data.order_number, status: data.status });
+      } catch (err) {
+        const message = err instanceof AppError ? err.message : 'Failed to update';
+        failed.push({ row, errors: [message] });
+      }
+    }
+
+    return { successCount: updated.length, failedCount: failed.length, updated, failed };
+  }
+
+  /**
    * Single entry point for any status change after creation. Idempotent: rejects
    * with CONFLICT if the new status equals the current one (so partner-sync polls
    * are safe to re-run, and admins can't waste a row on a no-op).
@@ -614,8 +653,11 @@ class OrderService {
       note:          opts.note,
     });
 
+    // Targeted update — avoids full-document re-validation via save(), which would
+    // reject legacy/incomplete orders (e.g. missing pickup fields) purely for a
+    // status change. status is enum-validated by the schema on $set.
     order.status = newStatus;
-    await order.save();
+    await Order.updateOne({ _id: order._id }, { $set: { status: newStatus } }, { runValidators: true });
 
     // Audit log only for admin-initiated changes; partner_sync/webhook noise stays
     // in the OrderTracking collection.

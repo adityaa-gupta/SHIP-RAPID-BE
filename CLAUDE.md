@@ -23,7 +23,8 @@ src/
 │   ├── auditActions.ts      # AUDIT_ACTIONS const — all admin action strings
 │   ├── deliveryTypes.ts     # DELIVERY_TYPES array + DeliveryType type
 │   ├── kyc.ts               # KYC status/document constants
-│   ├── order.ts             # ORDER_STATUS, PAYMENT_MODE, SHIPMENT_TYPE
+│   ├── order.ts             # ORDER_STATUS (16-value workflow), ORDER_STATUS_ORDER, ORDER_STATUS_GROUPS, PAYMENT_MODE, SHIPMENT_TYPE, TRACKING_SOURCE
+│   ├── internationalRates.ts # INTL_PARTNERS, billing/charge types, fuel/GST defaults
 │   ├── roles.ts             # ROLES const + Role type
 │   └── status.ts            # STATUS const + UserStatus type
 ├── controllers/
@@ -252,6 +253,21 @@ interface IRateCard extends Document {
 
 ---
 
+## International Rate Cards (`src/models/internationalRateCardModel.ts`)
+
+Separate collection from domestic `IRateCard` — international is priced per **partner** (UPS/FedEx/DHL/GPX/Aramex), by **country → zone → product → weight-slab**, with effective dating.
+
+- **Model:** `InternationalRateCard` (partner, `zones[]` country→zone, `products[]`, `weightSlabs[]`, `rateMatrix[product][zone][slabKey]`, surcharge rules, `allInclusive`, `effectiveFrom/To`) + `InternationalOdaPincode` (ODA master).
+- **Calculator:** `lib/internationalFreightCalculator.ts` — pure 14-step calc (FSC on base only, GST last, DHL-only GoGreen, USA-only inbound; all-inclusive cards skip FSC/GST). `lib/intlZoneResolver.ts` resolves country→zone with cross-partner name canonicalization + fallback zone.
+- **Service:** `internationalRateCardService.ts` — CRUD + audit, `getActiveCardsForDate`, `quoteAll` (compare-then-select: prices every applicable card, ranked cheapest-first, `unpriced[]` with reasons), `listServiceableCountries`. `internationalOdaService.ts` for ODA.
+- **Routes:** admin CRUD under `/admin/international-rate-cards`, ODA under `/admin/international-oda`, and shared quotes/countries under `/international/quotes` + `/international/countries` (client + admin).
+- **Importers:** `scripts/seed-intl-{ups,fedex,gpx-uk}.ts` (idempotent) parse the supplied XLSX tariff sheets; `npm run seed:intl-all`.
+- **Order:** international bookings persist `selectedRateCardId`/`selectedPartner`/`selectedProduct` + the quote total on `estimatedFreight`; `submitInternationalOrder` re-checks the selected card is still active/in-window (drift guard).
+
+See `features/13-international-rate-cards.md`.
+
+---
+
 ## Pincode Serviceability (`src/models/deliveryTypePincodeModel.ts`)
 
 ```ts
@@ -295,7 +311,9 @@ Key methods:
 - `getOrderByNumber(orderNumber, endClientId)` — client-scoped lookup by `SHL-NNNNN`. 404 if not owned by caller.
 - `updateOrderStatus(orderId, newStatus, { source, partnerStatus?, changedBy?, note? })` — **single writer** for post-creation status changes. Idempotent (throws `CONFLICT` if `newStatus === current.status`). Rejects `source: 'system'` (reserved for bootstrap). For `source: 'admin'` writes an `ORDER_STATUS_UPDATED` audit log entry.
 
-**Bootstrap tracking:** private helper `bootstrapTracking(orderId)` appends `{ status: 'created', source: 'system' }` immediately after every `Order.create`.
+**Bootstrap tracking:** private helper `bootstrapTracking(orderId)` appends `{ status: 'NEW_ORDER', source: 'system' }` immediately after every `Order.create`.
+
+**Order status enum:** admin-driven 16-value operational workflow (`NEW_ORDER` → … → `DELIVERED` | `CANCELLED`) in `constants/order.ts`. Free transitions with history; `updateOrderStatus` is the single writer. `ORDER_STATUS_GROUPS` maps statuses into report buckets (`DELIVERED`/`RTO`/`IN_TRANSIT`/`EXCEPTION`). Migrate existing rows with `npm run migrate:order-status`. See root `CLAUDE.md` for the full pipeline.
 
 **Rate card lookup:** `getRateCardForClient(clientId, orderType)` — checks client's `rateCardAssignments` map first, falls back to `RateCard.findOne({ rateCardType, isDefault: true, isActive: true, deletedAt: null })`. Falling back via `isDefault` is more explicit than the old `endClientId: null` approach and survives deactivation of the assigned card.
 
@@ -391,6 +409,8 @@ npx tsx scripts/seed-rate-card.ts
 ```
 
 Upserts "Default B2B Rate Card" (14-zone, all B2B charges) and "Default B2C Rate Card" (5-zone slabs, COD 1.5%/₹25, GST 18%). Safe to run multiple times — updates existing, creates if missing. Uses `$unset` to clean stale fields from previous seeds.
+
+Other seeders/migrations: `npm run seed:intl-all` (UPS/FedEx/GPX international tariffs), `npm run migrate:order-status` (old→new order status enum, idempotent). Admin login seed: `npm run seed:admin`.
 
 ---
 

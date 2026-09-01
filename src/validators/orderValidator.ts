@@ -164,6 +164,16 @@ export const updateOrderStatusSchema = z.object({
   note:   z.string().trim().min(1, 'Note is required').max(500, 'Note must be 500 chars or fewer'),
 });
 
+// One row of a bulk status-update spreadsheet (snake_case matches the columns).
+// Excel blank cells arrive as '' — preprocess note to undefined so .max() is happy.
+export const bulkStatusRowSchema = z.object({
+  order_number: z.string().trim().min(1, 'order_number is required'),
+  status:       z.enum(ORDER_STATUS_VALUES, 'Invalid status'),
+  note:         z.preprocess((v) => (v === '' ? undefined : v),
+                  z.string().trim().max(500, 'Note must be 500 chars or fewer').optional()),
+});
+export type BulkStatusRow = z.infer<typeof bulkStatusRowSchema>;
+
 // ── International booking schemas ────────────────────────────────────────────
 
 const lineItemSchema = z.object({

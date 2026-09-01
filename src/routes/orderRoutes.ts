@@ -12,6 +12,7 @@ import {
   adminCreateOrder,
   adminGetOrder,
   adminUpdateOrderStatus,
+  adminBulkUpdateOrderStatus,
   adminExportOrders,
   bulkCreateOrders,
   adminBulkCreateOrders,
@@ -96,6 +97,7 @@ adminOrderRouter.get('/', adminListOrders);
 adminOrderRouter.post('/international', adminCreateInternationalOrder);
 adminOrderRouter.post('/', adminCreateOrder);
 adminOrderRouter.post('/bulk', singleFile(upload), adminBulkCreateOrders);
+adminOrderRouter.post('/bulk-status', singleFile(upload), adminBulkUpdateOrderStatus);
 adminOrderRouter.post('/:id/documents', singleFile(documentUpload), adminUploadInternationalDocument);
 adminOrderRouter.delete('/:id/documents/:type', adminRemoveInternationalDocument);
 adminOrderRouter.post('/:id/submit', adminSubmitInternationalOrder);
