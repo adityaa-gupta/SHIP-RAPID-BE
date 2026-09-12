@@ -592,6 +592,7 @@ class OrderService {
   ) {
     const updated: { row: number; orderNumber: string; status: string }[] = [];
     const failed:  { row: number; errors: string[] }[] = [];
+    let skipped = 0;   // rows whose status already matches — a no-op, NOT an error
 
     for (const { row, data } of rows) {
       const order = await Order.findOne({ orderNumber: data.order_number.trim(), deletedAt: null });
@@ -599,8 +600,10 @@ class OrderService {
         failed.push({ row, errors: [`Order ${data.order_number} not found`] });
         continue;
       }
+      // Unchanged status is a no-op — expected when the admin re-uploads the full
+      // list after editing only a few rows. Skip silently, don't fail the row.
       if (order.status === data.status) {
-        failed.push({ row, errors: [`Order ${data.order_number} is already ${data.status}`] });
+        skipped += 1;
         continue;
       }
       try {
@@ -616,7 +619,7 @@ class OrderService {
       }
     }
 
-    return { successCount: updated.length, failedCount: failed.length, updated, failed };
+    return { successCount: updated.length, skippedCount: skipped, failedCount: failed.length, updated, failed };
   }
 
   /**

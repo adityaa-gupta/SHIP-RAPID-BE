@@ -348,6 +348,7 @@ export const adminBulkUpdateOrderStatus = async (req: Request, res: Response): P
     const bulkResult = await orderService.bulkUpdateOrderStatus(req.user!.id, validRows);
     successResponse(res, {
       successCount: bulkResult.successCount,
+      skippedCount: bulkResult.skippedCount,
       failedCount:  bulkResult.failedCount + failed.length,
       updated:      bulkResult.updated,
       failed:       [...failed, ...bulkResult.failed].sort((a, b) => a.row - b.row),

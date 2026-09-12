@@ -35,12 +35,14 @@ const upload = multer({
     const allowed = [
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'application/vnd.ms-excel',
+      'application/x-iwork-numbers-sffnumbers',
       'text/csv',
     ];
-    if (allowed.includes(file.mimetype) || file.originalname.match(/\.(xlsx|xls|csv)$/i)) {
+    // Apple Numbers (.numbers) is supported — SheetJS reads it fine.
+    if (allowed.includes(file.mimetype) || file.originalname.match(/\.(xlsx|xls|csv|numbers)$/i)) {
       cb(null, true);
     } else {
-      cb(new Error('Only .xlsx, .xls, or .csv files are allowed'));
+      cb(new Error('Only .xlsx, .xls, .csv or .numbers files are allowed'));
     }
   },
 });
