@@ -1,0 +1,8 @@
+# Auto-TLS reverse proxy. Replace the domains with your own.
+api.yourdomain.com {
+    reverse_proxy backend:4000
+}
+
+app.yourdomain.com {
+    reverse_proxy frontend:3000
+}

@@ -1,0 +1,25 @@
+# Runs on the EC2 host at ~/shiprapid/. Pulls the images GitHub Actions pushes
+# to ECR. Replace <ECR> with <acct-id>.dkr.ecr.<region>.amazonaws.com before use.
+services:
+  backend:
+    image: <ECR>/shiprapid-be:latest
+    restart: unless-stopped
+    env_file: ./be.env
+    expose: ["4000"]
+
+  frontend:
+    image: <ECR>/shiprapid-fe:latest
+    restart: unless-stopped
+    expose: ["3000"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+    depends_on: [backend, frontend]
+
+volumes:
+  caddy_data:
