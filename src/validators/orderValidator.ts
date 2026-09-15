@@ -258,6 +258,63 @@ export const uploadDocumentSchema = z.object({
   type: z.enum(DOCUMENT_TYPE_VALUES, 'Invalid document type'),
 });
 
+// ── Bulk international upload ─────────────────────────────────────────────────
+// One row = one international order with a single line item. Documents, rate
+// selection and submit happen per-order afterward (rows create NEW_ORDER drafts).
+// The flat snake_case columns below are reshaped into `internationalOrderSchema`
+// input, then validated by it (reusing all its field-level rules).
+
+export const BULK_INTERNATIONAL_COLUMNS = [
+  'payment_mode', 'cod_amount', 'subtype',
+  'shipper_name', 'shipper_line1', 'shipper_line2', 'shipper_city', 'shipper_state',
+  'shipper_pincode', 'shipper_mobile', 'shipper_email', 'shipper_aadhaar',
+  'consignee_name', 'consignee_line1', 'consignee_line2', 'consignee_city', 'consignee_state',
+  'consignee_postal_code', 'consignee_country_iso2', 'consignee_mobile', 'consignee_email',
+  'product_description', 'hsn_code', 'no_of_boxes', 'units', 'unit_price', 'weight_grams',
+  'length_cm', 'width_cm', 'height_cm',
+  'invoice_number', 'invoice_date', 'invoice_description', 'is_gst_invoice', 'lut_number',
+  'has_dangerous_goods', 'sku', 'channel_name', 'notes',
+] as const;
+
+const str = (v: unknown): string => (v == null ? '' : String(v).trim());
+const strOpt = (v: unknown): string | undefined => { const s = str(v); return s === '' ? undefined : s; };
+const num = (v: unknown): number | undefined => { const s = str(v); if (s === '') return undefined; const n = Number(s); return Number.isNaN(n) ? undefined : n; };
+const bool = (v: unknown): boolean => ['true', 'yes', 'y', '1', 'gst'].includes(str(v).toLowerCase());
+
+/** Reshape one flat spreadsheet row into internationalOrderSchema input (single line item). */
+export function mapBulkInternationalRow(raw: Record<string, unknown>): unknown {
+  const gst = ['true', 'yes', 'y', '1', 'gst'].includes(str(raw.is_gst_invoice).toLowerCase());
+  return {
+    paymentMode:          strOpt(raw.payment_mode) ?? 'prepaid',
+    codAmount:            num(raw.cod_amount) ?? 0,
+    internationalSubtype: strOpt(raw.subtype),
+    shipper: {
+      name: str(raw.shipper_name), line1: str(raw.shipper_line1), line2: strOpt(raw.shipper_line2),
+      city: str(raw.shipper_city), state: str(raw.shipper_state), pincode: str(raw.shipper_pincode),
+      country: 'India', mobile: str(raw.shipper_mobile), email: str(raw.shipper_email),
+      aadhaarNumber: str(raw.shipper_aadhaar),
+    },
+    consignee: {
+      name: str(raw.consignee_name), line1: str(raw.consignee_line1), line2: strOpt(raw.consignee_line2),
+      city: str(raw.consignee_city), state: strOpt(raw.consignee_state),
+      postalCode: str(raw.consignee_postal_code), countryIso2: str(raw.consignee_country_iso2),
+      mobile: str(raw.consignee_mobile), email: str(raw.consignee_email),
+    },
+    lineItems: [{
+      description: str(raw.product_description), hsnCode: str(raw.hsn_code),
+      noOfBoxes: num(raw.no_of_boxes), units: num(raw.units), unitPrice: num(raw.unit_price),
+      weightGrams: num(raw.weight_grams),
+      dimensions: { length: num(raw.length_cm), width: num(raw.width_cm), height: num(raw.height_cm) },
+    }],
+    invoice: {
+      number: str(raw.invoice_number), date: str(raw.invoice_date), description: str(raw.invoice_description),
+      isGstInvoice: gst, lutNumber: strOpt(raw.lut_number),
+    },
+    hasDangerousGoods: bool(raw.has_dangerous_goods),
+    sku: strOpt(raw.sku), channelName: strOpt(raw.channel_name), notes: strOpt(raw.notes),
+  };
+}
+
 export type UpdateOrderStatusInput      = z.infer<typeof updateOrderStatusSchema>;
 export type InternationalOrderInput     = z.infer<typeof internationalOrderSchema>;
 export type AdminInternationalOrderInput = z.infer<typeof adminInternationalOrderSchema>;

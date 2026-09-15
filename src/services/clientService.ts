@@ -12,6 +12,13 @@ import { templates } from '../lib/emailTemplates';
 import { toCsv } from '../lib/csvHelper';
 import { type DeliveryType } from '../constants/deliveryTypes';
 
+// Turn a mail-send failure into a readable reason (proxy status or message).
+function mailErrorDetail(e: unknown): string {
+  const err = e as { response?: { status?: number; data?: unknown }; message?: string };
+  if (err?.response?.status) return `mail service responded ${err.response.status}`;
+  return err?.message ?? 'unknown error';
+}
+
 interface PublicClient {
   id: string;
   email: string;
@@ -69,9 +76,16 @@ class ClientService {
 
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${plainToken}`;
     const { subject, html } = templates.clientInvite(name, inviteUrl);
-    sendMail({ to: email, subject, html }).catch((e) =>
-      console.error('[mailer] client invite failed:', e),
-    );
+    try {
+      await sendMail({ to: email, subject, html });
+    } catch (e) {
+      console.error('[mailer] client invite failed:', e);
+      throw new AppError(
+        'INTERNAL_SERVER_ERROR',
+        `The client was created but the invite email could not be sent (${mailErrorDetail(e)}). Please check the mailer configuration.`,
+        502,
+      );
+    }
 
     return toPublicClient(user);
   }
@@ -139,9 +153,18 @@ class ClientService {
 
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${plainToken}`;
     const { subject, html } = templates.clientInvite(user.name ?? user.email, inviteUrl);
-    sendMail({ to: user.email, subject, html }).catch((e) =>
-      console.error('resend invite mail failed:', e.message),
-    );
+    // Await the send and surface failures — previously the error was swallowed,
+    // so the API reported "resent successfully" even when no email went out.
+    try {
+      await sendMail({ to: user.email, subject, html });
+    } catch (e) {
+      console.error('resend invite mail failed:', e);
+      throw new AppError(
+        'INTERNAL_SERVER_ERROR',
+        `The invite link was refreshed but the email could not be sent (${mailErrorDetail(e)}). Please check the mailer configuration.`,
+        502,
+      );
+    }
   }
 
   async exportClients(query: Record<string, string>): Promise<string> {

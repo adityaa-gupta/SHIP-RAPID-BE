@@ -20,6 +20,8 @@ import {
   getServiceablePincodes,
   createInternationalOrder,
   adminCreateInternationalOrder,
+  bulkCreateInternationalOrders,
+  adminBulkCreateInternationalOrders,
   uploadInternationalDocument,
   adminUploadInternationalDocument,
   removeInternationalDocument,
@@ -78,6 +80,7 @@ const singleFile = (m: multer.Multer, field = 'file') =>
 export const orderRouter = Router();
 orderRouter.use(requireAuth, requireRole(ROLES.END_CLIENT));
 orderRouter.post('/estimate-rate', estimateRate);
+orderRouter.post('/international/bulk', singleFile(upload), bulkCreateInternationalOrders);
 orderRouter.post('/international', createInternationalOrder);
 orderRouter.post('/', createOrder);
 orderRouter.post('/bulk', singleFile(upload), bulkCreateOrders);
@@ -96,6 +99,7 @@ adminOrderRouter.post('/estimate-rate', estimateRate);
 adminOrderRouter.get('/export', adminExportOrders);
 adminOrderRouter.get('/serviceable-pincodes', getServiceablePincodes);
 adminOrderRouter.get('/', adminListOrders);
+adminOrderRouter.post('/international/bulk', singleFile(upload), adminBulkCreateInternationalOrders);
 adminOrderRouter.post('/international', adminCreateInternationalOrder);
 adminOrderRouter.post('/', adminCreateOrder);
 adminOrderRouter.post('/bulk', singleFile(upload), adminBulkCreateOrders);

@@ -799,6 +799,42 @@ class OrderService {
     return this.createInternationalOrderCore(endClientId, data, { placedByAdmin: false });
   }
 
+  /**
+   * Bulk international upload — one row per order (single line item), created as
+   * NEW_ORDER drafts (no partner/docs; those happen per-order later). Per-row
+   * partial success. `rows` are pre-validated InternationalOrderInput objects.
+   */
+  async bulkCreateInternationalOrders(
+    endClientId: string,
+    rows: { row: number; data: InternationalOrderInput }[],
+    opts: { placedByAdmin: boolean; placedBy?: string } = { placedByAdmin: false },
+  ) {
+    if (opts.placedByAdmin) {
+      const client = await User.findOne({ _id: endClientId, role: ROLES.END_CLIENT, deletedAt: null });
+      if (!client) throw AppError.notFound('Client');
+    }
+
+    const created: { row: number; orderNumber: string; recipientName: string; country: string }[] = [];
+    const failed:  { row: number; errors: string[] }[] = [];
+
+    for (const { row, data } of rows) {
+      try {
+        const order = await this.createInternationalOrderCore(endClientId, data, opts);
+        created.push({
+          row,
+          orderNumber:   order.orderNumber,
+          recipientName: data.consignee.name,
+          country:       data.consignee.countryIso2,
+        });
+      } catch (err) {
+        const message = err instanceof AppError ? err.message : 'Failed to create order';
+        failed.push({ row, errors: [message] });
+      }
+    }
+
+    return { successCount: created.length, failedCount: failed.length, created, failed };
+  }
+
   async createInternationalOrderForClient(adminId: string, data: AdminInternationalOrderInput) {
     const client = await User.findOne({ _id: data.endClientId, role: ROLES.END_CLIENT, deletedAt: null });
     if (!client) throw AppError.notFound('Client');

@@ -12,6 +12,7 @@ import {
   internationalOrderSchema,
   adminInternationalOrderSchema,
   uploadDocumentSchema,
+  mapBulkInternationalRow,
 } from '../validators/orderValidator';
 import { TRACKING_SOURCE, OrderStatus } from '../constants/order';
 import { DocumentType } from '../constants/internationalShipment';
@@ -210,6 +211,65 @@ export const adminCreateInternationalOrder = async (req: Request, res: Response)
   } catch (error) {
     handleError(res, error, 'adminCreateInternationalOrder');
   }
+};
+
+// Parse + per-row validate an international bulk file. Sends an error response
+// and returns null on file-level problems; otherwise returns valid + failed rows.
+function parseIntlBulkRows(req: Request, res: Response):
+  { validRows: { row: number; data: import('../validators/orderValidator').InternationalOrderInput }[];
+    failed: { row: number; errors: string[] }[] } | null {
+  if (!req.file) { errorResponse(res, 'VALIDATION_FAILED', 'No file uploaded', null, 400); return null; }
+  if (req.file.size > MAX_FILE_SIZE) { errorResponse(res, 'VALIDATION_FAILED', 'File must not exceed 10 MB', null, 400); return null; }
+
+  let rawRows: Record<string, unknown>[];
+  try { rawRows = parseExcelBuffer(req.file.buffer); }
+  catch { errorResponse(res, 'BULK_FILE_INVALID', 'Could not parse the uploaded file', null, 400); return null; }
+
+  if (rawRows.length === 0) { errorResponse(res, 'VALIDATION_FAILED', 'The file contains no data rows', null, 400); return null; }
+  if (rawRows.length > MAX_BULK_ROWS) { errorResponse(res, 'VALIDATION_FAILED', `Maximum ${MAX_BULK_ROWS} rows allowed per upload`, null, 400); return null; }
+
+  const validRows: { row: number; data: import('../validators/orderValidator').InternationalOrderInput }[] = [];
+  const failed: { row: number; errors: string[] }[] = [];
+  rawRows.forEach((raw, idx) => {
+    const result = internationalOrderSchema.safeParse(mapBulkInternationalRow(raw));
+    if (result.success) {
+      validRows.push({ row: idx + 2, data: result.data });
+    } else {
+      const errors = result.error.issues.map((i) => formatBulkError(i.path.join('.') || 'row', i.message));
+      failed.push({ row: idx + 2, errors });
+    }
+  });
+  return { validRows, failed };
+}
+
+export const bulkCreateInternationalOrders = async (req: Request, res: Response): Promise<void> => {
+  const parsed = parseIntlBulkRows(req, res);
+  if (!parsed) return;
+  try {
+    const result = await orderService.bulkCreateInternationalOrders(req.user!.id, parsed.validRows, { placedByAdmin: false });
+    successResponse(res, {
+      successCount: result.successCount,
+      failedCount:  result.failedCount + parsed.failed.length,
+      created:      result.created,
+      failed:       [...parsed.failed, ...result.failed].sort((a, b) => a.row - b.row),
+    }, null, 201);
+  } catch (error) { handleError(res, error, 'bulkCreateInternationalOrders'); }
+};
+
+export const adminBulkCreateInternationalOrders = async (req: Request, res: Response): Promise<void> => {
+  const { endClientId } = req.body as { endClientId?: string };
+  if (!endClientId) { errorResponse(res, 'VALIDATION_FAILED', 'endClientId is required', null, 400); return; }
+  const parsed = parseIntlBulkRows(req, res);
+  if (!parsed) return;
+  try {
+    const result = await orderService.bulkCreateInternationalOrders(endClientId, parsed.validRows, { placedByAdmin: true, placedBy: req.user!.id });
+    successResponse(res, {
+      successCount: result.successCount,
+      failedCount:  result.failedCount + parsed.failed.length,
+      created:      result.created,
+      failed:       [...parsed.failed, ...result.failed].sort((a, b) => a.row - b.row),
+    }, null, 201);
+  } catch (error) { handleError(res, error, 'adminBulkCreateInternationalOrders'); }
 };
 
 function buildDocumentUploadHandler(scope: 'client' | 'admin') {
