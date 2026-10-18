@@ -16,6 +16,7 @@ import reportRoutes from './routes/reportRoutes';
 import rateCardRoutes from './routes/rateCardRoutes';
 import pincodeRoutes from './routes/pincodeRoutes';
 import deliveryTypeRoutes from './routes/deliveryTypeRoutes';
+import deliveryPartnerRoutes from './routes/deliveryPartnerRoutes';
 import {
   intlRateCardAdminRouter,
   intlOdaAdminRouter,
@@ -46,6 +47,7 @@ app.use('/api/v1/admin/international-oda', intlOdaAdminRouter);
 app.use('/api/v1/international', intlQuotesRouter);
 app.use('/api/v1/pincodes', pincodeRoutes);
 app.use('/api/v1/admin/delivery-types', deliveryTypeRoutes);
+app.use('/api/v1/admin/delivery-partners', deliveryPartnerRoutes);
 
 app.get('/', (_req, res) => { res.json({ message: 'Ship-Rapid API is running' }); });
 app.get('/api/v1/health', (_req, res) => { res.json({ status: 'ok' }); });
