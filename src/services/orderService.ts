@@ -162,6 +162,16 @@ const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean } = {}) =>
   notes:            order.notes,
   createdAt:        order.createdAt,
 
+  // Dispatch / courier fields
+  awb:                   order.awb ?? null,
+  partnerOrderId:        order.partnerOrderId ?? null,
+  partnerShipmentId:     order.partnerShipmentId ?? null,
+  partnerCourierName:    order.partnerCourierName ?? null,
+  partnerCourierKeyword: order.partnerCourierKeyword ?? null,
+  routeCode:             order.routeCode ?? null,
+  partnerCharges:        order.partnerCharges ?? null,
+  dispatchError:         order.dispatchError ?? null,
+
   // International fields — null for domestic orders
   internationalSubtype: order.internationalSubtype ?? null,
   shipper: order.shipper
