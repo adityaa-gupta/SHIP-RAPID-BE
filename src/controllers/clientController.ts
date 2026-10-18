@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import clientService from '../services/clientService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
-import { inviteClientSchema } from '../validators/clientValidator';
+import { inviteClientSchema, createClientSchema } from '../validators/clientValidator';
 import { AppError } from '../lib/AppError';
 import { DELIVERY_TYPES, type DeliveryType } from '../constants/deliveryTypes';
 
@@ -11,6 +11,21 @@ const handleError = (res: Response, error: unknown, context: string): Response =
   }
   console.error(`${context}:`, error);
   return errorResponse(res, 'INTERNAL_SERVER_ERROR', 'An unexpected error occurred', null, 500);
+};
+
+export const createClient = async (req: Request, res: Response): Promise<void> => {
+  const parsed = createClientSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    const { name, email, mobile, password } = parsed.data;
+    const client = await clientService.createClient(name, email, mobile, password, req.user!.id);
+    successResponse(res, { client }, null, 201);
+  } catch (error) {
+    handleError(res, error, 'createClient');
+  }
 };
 
 export const inviteClient = async (req: Request, res: Response): Promise<void> => {
@@ -81,6 +96,25 @@ export const exportClients = async (req: Request, res: Response): Promise<void> 
     res.send(csv);
   } catch (error) {
     handleError(res, error, 'exportClients');
+  }
+};
+
+export const updateClientStatus = async (req: Request, res: Response): Promise<void> => {
+  const { status } = req.body as { status?: string };
+  const validStatuses = ['invited', 'pending', 'approved', 'rejected', 'on_hold', 'inactive'];
+  if (!status || !validStatuses.includes(status)) {
+    errorResponse(res, 'VALIDATION_FAILED', `status must be one of: ${validStatuses.join(', ')}`, null, 400);
+    return;
+  }
+  try {
+    const client = await clientService.updateClientStatus(
+      req.params.id as string,
+      req.user!.id,
+      status as import('../constants/status').UserStatus,
+    );
+    successResponse(res, { client });
+  } catch (error) {
+    handleError(res, error, 'updateClientStatus');
   }
 };
 

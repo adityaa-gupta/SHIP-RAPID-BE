@@ -13,6 +13,9 @@ import {
   adminGetOrder,
   adminUpdateOrderStatus,
   adminBulkUpdateOrderStatus,
+  adminDispatchOrder,
+  adminGetOrderLabel,
+  adminCancelOrder,
   adminExportOrders,
   bulkCreateOrders,
   adminBulkCreateOrders,
@@ -109,3 +112,6 @@ adminOrderRouter.delete('/:id/documents/:type', adminRemoveInternationalDocument
 adminOrderRouter.post('/:id/submit', adminSubmitInternationalOrder);
 adminOrderRouter.get('/:id', adminGetOrder);
 adminOrderRouter.patch('/:id/status', adminUpdateOrderStatus);
+adminOrderRouter.post('/:id/dispatch', adminDispatchOrder);   // manual courier dispatch
+adminOrderRouter.post('/:id/label', adminGetOrderLabel);      // fetch + store label PDF
+adminOrderRouter.post('/:id/cancel', adminCancelOrder);       // cancel shipment

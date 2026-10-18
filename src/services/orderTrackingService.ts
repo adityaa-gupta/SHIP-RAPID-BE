@@ -14,12 +14,13 @@ export interface OrderTrackingEntry {
 }
 
 interface RecordEventInput {
-  orderId:        mongoose.Types.ObjectId;
-  status:         OrderStatus;
-  source:         TrackingSource;
-  partnerStatus?: string | null;
-  changedBy?:     mongoose.Types.ObjectId | null;
-  note?:          string | null;
+  orderId:         mongoose.Types.ObjectId;
+  status:          OrderStatus;
+  source:          TrackingSource;
+  partnerStatus?:  string | null;
+  partnerEventId?: string | null;
+  changedBy?:      mongoose.Types.ObjectId | null;
+  note?:           string | null;
 }
 
 interface ListOptions {
@@ -51,12 +52,13 @@ class OrderTrackingService {
    */
   async recordEvent(input: RecordEventInput): Promise<IOrderTracking> {
     return OrderTracking.create({
-      orderId:       input.orderId,
-      status:        input.status,
-      source:        input.source,
-      partnerStatus: input.partnerStatus ?? null,
-      changedBy:     input.changedBy     ?? null,
-      note:          input.note          ?? null,
+      orderId:        input.orderId,
+      status:         input.status,
+      source:         input.source,
+      partnerStatus:  input.partnerStatus ?? null,
+      partnerEventId: input.partnerEventId ?? null,
+      changedBy:      input.changedBy     ?? null,
+      note:           input.note          ?? null,
     });
   }
 

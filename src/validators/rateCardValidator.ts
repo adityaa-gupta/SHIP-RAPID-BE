@@ -4,12 +4,13 @@ import { DELIVERY_TYPES } from '../constants/deliveryTypes';
 const zoneMatrixSchema = z.record(z.string(), z.record(z.string(), z.number().min(0)));
 
 export const zoneSchema = z.object({
-  name:          z.string().min(1, 'Zone name is required').trim().toUpperCase(),
-  label:         z.string().min(1, 'Zone label is required').trim(),
-  states:        z.array(z.string().trim()).default([]),
-  cityOverrides: z.array(z.string().trim()).default([]),
-  surcharge:     z.boolean().default(false),
-  greenTax:      z.boolean().default(false),
+  name:             z.string().min(1, 'Zone name is required').trim().toUpperCase(),
+  label:            z.string().min(1, 'Zone label is required').trim(),
+  states:           z.array(z.string().trim()).default([]),
+  cityOverrides:    z.array(z.string().trim()).default([]),
+  pincodeOverrides: z.array(z.string().trim().regex(/^\d{6}$/, 'Must be 6 digits')).default([]),
+  surcharge:        z.boolean().default(false),
+  greenTax:         z.boolean().default(false),
 });
 
 export type ZoneInput = z.infer<typeof zoneSchema>;

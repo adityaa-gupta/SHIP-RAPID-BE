@@ -99,6 +99,19 @@ export interface IOrder extends Document {
   selectedPartner: string | null;
   selectedProduct: string | null;
 
+  // ── Courier dispatch (M3 — Boxd and future adapters) ─────────────────────
+  assignedPartnerId: mongoose.Types.ObjectId | null;  // which DeliveryPartner handled it
+  partnerOrderId: string | null;        // courier's order id (Boxd `id`)
+  partnerShipmentId: string | null;
+  awb: string | null;
+  partnerCourierName: string | null;
+  partnerCourierKeyword: string | null;
+  routeCode: string | null;
+  partnerCharges: { freight: number; cod: number; total: number } | null; // courier cost, NOT our freight
+  boxdWarehouseId: number | null;
+  labelUrl: string | null;              // OUR Supabase URL (not the courier's expiring one)
+  dispatchError: string | null;         // last dispatch error; cleared on success
+
   qcRequired: boolean;
   placedByAdmin: boolean;
   placedBy: mongoose.Types.ObjectId | null;
@@ -219,6 +232,19 @@ const orderSchema = new Schema<IOrder>(
     selectedPartner:    { type: String, default: null },
     selectedProduct:    { type: String, default: null },
 
+    // ── Courier dispatch (M3) ────────────────────────────────────────────────
+    assignedPartnerId:     { type: Schema.Types.ObjectId, ref: 'DeliveryPartner', default: null },
+    partnerOrderId:        { type: String, default: null },
+    partnerShipmentId:     { type: String, default: null },
+    awb:                   { type: String, default: null },
+    partnerCourierName:    { type: String, default: null },
+    partnerCourierKeyword: { type: String, default: null },
+    routeCode:             { type: String, default: null },
+    partnerCharges:        { type: { freight: Number, cod: Number, total: Number }, default: null, _id: false },
+    boxdWarehouseId:       { type: Number, default: null },
+    labelUrl:              { type: String, default: null },
+    dispatchError:         { type: String, default: null },
+
     qcRequired:    { type: Boolean, default: false },
     placedByAdmin: { type: Boolean, default: false },
     placedBy:      { type: Schema.Types.ObjectId, ref: 'User', default: null },
@@ -313,5 +339,7 @@ orderSchema.index({ endClientId: 1, createdAt: -1 });
 orderSchema.index({ status: 1 });
 orderSchema.index({ 'pickup.pincode': 1 });
 orderSchema.index({ 'recipient.address.pincode': 1 });
+orderSchema.index({ awb: 1 });                              // courier tracking lookup
+orderSchema.index({ assignedPartnerId: 1, awb: 1 });        // tracking-sync: active shipments by partner
 
 export const Order = mongoose.model<IOrder>('Order', orderSchema);

@@ -79,8 +79,8 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
     const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET) as TokenPayload;
 
     const user = await User.findById(decoded.id);
-    if (!user || user.deletedAt !== null) {
-      errorResponse(res, 'UNAUTHORIZED', 'User not found or inactive', null, 401);
+    if (!user || user.deletedAt !== null || user.status === 'inactive') {
+      errorResponse(res, 'UNAUTHORIZED', 'User not found or account disabled', null, 401);
       return;
     }
 

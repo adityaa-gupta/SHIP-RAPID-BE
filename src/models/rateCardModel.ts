@@ -6,12 +6,13 @@ export const B2B_ZONES = ['C1', 'C2', 'E1', 'E2', 'N1', 'N2', 'N3', 'NE1', 'NE2'
 export type B2bZone = (typeof B2B_ZONES)[number];
 
 export interface IZone {
-  name:          string;   // e.g. "N1", "W1", "Local"
-  label:         string;   // human-readable e.g. "North 1 – Delhi NCR"
-  states:        string[]; // state names as stored in pincodes collection
-  cityOverrides: string[]; // city/district names that override their state's zone
-  surcharge:     boolean;  // true = HP/JK/NE surcharge applies for deliveries in this zone
-  greenTax?:     boolean;  // true = green tax applies when this zone is origin or destination
+  name:             string;   // e.g. "N1", "W1", "Local"
+  label:            string;   // human-readable e.g. "North 1 – Delhi NCR"
+  states:           string[]; // state names as stored in pincodes collection
+  cityOverrides:    string[]; // city/district names that override their state's zone
+  pincodeOverrides: string[]; // 6-digit pincodes — highest priority (checked before city/state)
+  surcharge:        boolean;  // true = HP/JK/NE surcharge applies for deliveries in this zone
+  greenTax?:        boolean;  // true = green tax applies when this zone is origin or destination
 }
 
 export interface IRateCard extends Document {
@@ -91,12 +92,13 @@ export interface IRateCard extends Document {
 
 const zoneSchema = new Schema<IZone>(
   {
-    name:          { type: String, required: true, trim: true },
-    label:         { type: String, required: true, trim: true },
-    states:        { type: [String], default: [] },
-    cityOverrides: { type: [String], default: [] },
-    surcharge:     { type: Boolean, default: false },
-    greenTax:      { type: Boolean, default: false },
+    name:             { type: String, required: true, trim: true },
+    label:            { type: String, required: true, trim: true },
+    states:           { type: [String], default: [] },
+    cityOverrides:    { type: [String], default: [] },
+    pincodeOverrides: { type: [String], default: [] },
+    surcharge:        { type: Boolean, default: false },
+    greenTax:         { type: Boolean, default: false },
   },
   { _id: false },
 );

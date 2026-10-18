@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Order, IOrder } from '../models/orderModel';
 import { User } from '../models/userModel';
+import { enqueueDispatch } from '../lib/queue';
 import { RateCard, IRateCard } from '../models/rateCardModel';
 import { InternationalRateCard } from '../models/internationalRateCardModel';
 import { DeliveryTypePincode } from '../models/deliveryTypePincodeModel';
@@ -254,6 +255,7 @@ class OrderService {
       placedByAdmin:   false,
     });
     await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
+    if (order.orderType === 'b2c') await enqueueDispatch(String(order._id));  // courier dispatch (no-op w/o Redis)
     return toPublicOrder(order);
   }
 
@@ -333,6 +335,7 @@ class OrderService {
       placedBy:        new mongoose.Types.ObjectId(adminId),
     });
     await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
+    if (order.orderType === 'b2c') await enqueueDispatch(String(order._id));  // courier dispatch (no-op w/o Redis)
     return toPublicOrder(order);
   }
 
@@ -632,10 +635,11 @@ class OrderService {
     orderId: string,
     newStatus: OrderStatus,
     opts: {
-      source:         TrackingSource;
-      partnerStatus?: string;
-      changedBy?:     string;
-      note?:          string;
+      source:          TrackingSource;
+      partnerStatus?:  string;
+      partnerEventId?: string;
+      changedBy?:      string;
+      note?:           string;
     },
   ) {
     const order = await Order.findOne({ _id: orderId, deletedAt: null });
@@ -648,12 +652,13 @@ class OrderService {
     const previousStatus = order.status;
 
     const tracking = await orderTrackingService.recordEvent({
-      orderId:       order._id as mongoose.Types.ObjectId,
-      status:        newStatus,
-      source:        opts.source,
-      partnerStatus: opts.partnerStatus,
-      changedBy:     opts.changedBy ? new mongoose.Types.ObjectId(opts.changedBy) : null,
-      note:          opts.note,
+      orderId:        order._id as mongoose.Types.ObjectId,
+      status:         newStatus,
+      source:         opts.source,
+      partnerStatus:  opts.partnerStatus,
+      partnerEventId: opts.partnerEventId,
+      changedBy:      opts.changedBy ? new mongoose.Types.ObjectId(opts.changedBy) : null,
+      note:           opts.note,
     });
 
     // Targeted update — avoids full-document re-validation via save(), which would

@@ -36,6 +36,9 @@ export const submitKycSchema = z.object({
     .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Enter a valid IFSC code (e.g. SBIN0123456)'),
   bankName: z.string().min(2, 'Bank name is required'),
 
+  // Primary mobile (can be submitted via form directly)
+  mobile: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number').optional(),
+
   // Alternate contacts (come as flat strings from FormData; normalized in service)
   alternateEmails: z.union([z.string(), z.array(z.string())]).optional(),
   alternateMobiles: z.union([z.string(), z.array(z.string())]).optional(),

@@ -5,6 +5,7 @@ export interface IOrderTracking extends Document {
   orderId:       mongoose.Types.ObjectId;
   status:        OrderStatus;
   partnerStatus: string | null;
+  partnerEventId: string | null;   // courier history-event id (tracking-sync dedupe)
   source:        TrackingSource;
   changedBy:     mongoose.Types.ObjectId | null;
   note:          string | null;
@@ -24,7 +25,8 @@ const orderTrackingSchema = new Schema<IOrderTracking>(
       enum: Object.values(ORDER_STATUS),
       required: true,
     },
-    partnerStatus: { type: String, default: null, trim: true },
+    partnerStatus:  { type: String, default: null, trim: true },
+    partnerEventId: { type: String, default: null },
     source: {
       type: String,
       enum: Object.values(TRACKING_SOURCE),
@@ -39,5 +41,6 @@ const orderTrackingSchema = new Schema<IOrderTracking>(
 orderTrackingSchema.index({ orderId: 1, createdAt: -1 });
 orderTrackingSchema.index({ createdAt: -1 });
 orderTrackingSchema.index({ status: 1, createdAt: -1 });
+orderTrackingSchema.index({ orderId: 1, partnerEventId: 1 });   // dedupe courier history
 
 export const OrderTracking = mongoose.model<IOrderTracking>('OrderTracking', orderTrackingSchema);

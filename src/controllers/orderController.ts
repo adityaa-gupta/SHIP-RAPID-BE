@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { Request, Response } from 'express';
 import orderService from '../services/orderService';
+import dispatchService from '../services/dispatchService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
 import {
   createOrderSchema,
@@ -361,6 +362,30 @@ export const adminUpdateOrderStatus = async (req: Request, res: Response): Promi
   } catch (error) {
     handleError(res, error, 'adminUpdateOrderStatus');
   }
+};
+
+// ── Courier dispatch (M3) ──────────────────────────────────────────────────
+export const adminDispatchOrder = async (req: Request, res: Response): Promise<void> => {
+  try {
+    await dispatchService.dispatchNow(req.params.id as string);
+    const { order } = await orderService.getOrderById(req.params.id as string, { populateChangedBy: true });
+    successResponse(res, { order });
+  } catch (error) { handleError(res, error, 'adminDispatchOrder'); }
+};
+
+export const adminGetOrderLabel = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const labelUrl = await dispatchService.getLabel(req.params.id as string);
+    successResponse(res, { labelUrl });
+  } catch (error) { handleError(res, error, 'adminGetOrderLabel'); }
+};
+
+export const adminCancelOrder = async (req: Request, res: Response): Promise<void> => {
+  try {
+    await dispatchService.cancelOrder(req.params.id as string, req.user!.id);
+    const { order } = await orderService.getOrderById(req.params.id as string, { populateChangedBy: true });
+    successResponse(res, { order });
+  } catch (error) { handleError(res, error, 'adminCancelOrder'); }
 };
 
 // Bulk order-status update via uploaded spreadsheet (order_number | status | note).

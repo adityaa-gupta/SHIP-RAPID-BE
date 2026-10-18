@@ -3,9 +3,10 @@ import mongoose from 'mongoose';
 import { User, IUser } from '../models/userModel';
 import { Kyc } from '../models/kycModel';
 import { AuditLog } from '../models/auditLogModel';
+import { hashPassword } from '../helpers/authHelper';
 import { AppError } from '../lib/AppError';
 import { ROLES } from '../constants/roles';
-import { STATUS } from '../constants/status';
+import { STATUS, type UserStatus } from '../constants/status';
 import { AUDIT_ACTIONS } from '../constants/auditActions';
 import { sendMail } from '../lib/mailer';
 import { templates } from '../lib/emailTemplates';
@@ -49,6 +50,38 @@ const toPublicClient = (user: IUser, kycStatus: string | null = null): PublicCli
 };
 
 class ClientService {
+  async createClient(
+    name: string,
+    email: string,
+    mobile: string,
+    password: string,
+    adminId: string,
+  ): Promise<PublicClient> {
+    const existing = await User.findOne({ email });
+    if (existing) throw AppError.conflict('A user with this email already exists');
+
+    const passwordHash = await hashPassword(password);
+
+    const user = await User.create({
+      email,
+      name,
+      mobile,
+      passwordHash,
+      role: ROLES.END_CLIENT,
+      status: STATUS.PENDING,
+    });
+
+    await AuditLog.create({
+      action: AUDIT_ACTIONS.CLIENT_CREATED,
+      performedBy: new mongoose.Types.ObjectId(adminId),
+      targetId: user._id as mongoose.Types.ObjectId,
+      targetModel: 'User',
+      details: { name, email },
+    });
+
+    return toPublicClient(user);
+  }
+
   async inviteClient(name: string, email: string, adminId: string): Promise<PublicClient> {
     const existing = await User.findOne({ email });
     if (existing) throw AppError.conflict('A user with this email already exists');
@@ -199,6 +232,26 @@ class ClientService {
   async getClientById(clientId: string): Promise<PublicClient> {
     const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
     if (!user) throw AppError.notFound('Client');
+    const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
+    return toPublicClient(user, kyc?.status ?? null);
+  }
+
+  async updateClientStatus(clientId: string, adminId: string, status: UserStatus): Promise<PublicClient> {
+    const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
+    if (!user) throw AppError.notFound('Client');
+
+    const previousStatus = user.status;
+    user.status = status;
+    await user.save();
+
+    await AuditLog.create({
+      action: AUDIT_ACTIONS.END_CLIENT_STATUS_CHANGED,
+      performedBy: new mongoose.Types.ObjectId(adminId),
+      targetId: user._id as mongoose.Types.ObjectId,
+      targetModel: 'User',
+      details: { previousStatus, status },
+    });
+
     const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
     return toPublicClient(user, kyc?.status ?? null);
   }

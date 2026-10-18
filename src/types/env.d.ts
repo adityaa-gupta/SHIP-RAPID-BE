@@ -19,5 +19,9 @@ declare namespace NodeJS {
     SUPABASE_REGION?: string;
     SUPABASE_S3_ACCESS_KEY_ID?: string;
     SUPABASE_S3_SECRET_ACCESS_KEY?: string;
+    // Courier dispatch (M3)
+    REDIS_URL?: string;
+    BOXD_BASE_URL?: string;
+    BOXD_API_TOKEN?: string;
   }
 }

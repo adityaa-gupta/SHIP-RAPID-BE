@@ -25,12 +25,9 @@ export const submitKyc = async (
 ) => {
   const user = await User.findById(userId);
   if (!user) throw AppError.notFound("User");
-  if (!user.name || !user.mobile) {
-    throw AppError.badRequest(
-      "Please set your name and mobile number in Profile before submitting KYC.",
-    );
-  }
 
+  // Check approved status BEFORE mutating the User record so a re-submit
+  // attempt on an approved KYC doesn't silently update user.mobile.
   const existing = await Kyc.findOne({ endClientId: userId, deletedAt: null });
   if (existing?.status === "approved") {
     throw new AppError(
@@ -38,6 +35,15 @@ export const submitKyc = async (
       "Your KYC has already been approved.",
       400,
     );
+  }
+
+  // If mobile provided in form, update User record
+  if (body.mobile) {
+    user.mobile = body.mobile as string;
+    await user.save();
+  }
+  if (!user.mobile) {
+    throw AppError.badRequest("Mobile number is required.");
   }
 
   const businessType = body.businessType as BusinessType;

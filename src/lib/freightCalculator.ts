@@ -44,9 +44,18 @@ export interface FreightBreakdown {
 
 // ── B2C helpers ──────────────────────────────────────────────────────────────
 
-function getB2CZone(city: string, state: string, zones: IZone[]): string {
+function getB2CZone(city: string, state: string, zones: IZone[], pincode?: string): string {
+  // Three independent passes in priority order so a pincode override in zone B
+  // always beats a city/state match in zone A, regardless of array ordering.
+  if (pincode) {
+    for (const zone of zones) {
+      if (zone.pincodeOverrides?.some(p => p === pincode)) return zone.name;
+    }
+  }
   for (const zone of zones) {
     if (zone.cityOverrides?.some(c => c.toLowerCase() === city.toLowerCase())) return zone.name;
+  }
+  for (const zone of zones) {
     if (zone.states?.some(s => s.toLowerCase() === state.toLowerCase())) return zone.name;
   }
   return 'D'; // fallback: Rest of India
@@ -113,7 +122,7 @@ export function calculateFreight(input: FreightInput, rateCard: IRateCard): Frei
   if (isB2C) {
     // B2C: destination zone only (A–E) + weight slab pricing
     originZone = '-';
-    destZone   = getB2CZone(deliveryCity ?? '', deliveryState ?? '', rateCard.zones ?? []);
+    destZone   = getB2CZone(deliveryCity ?? '', deliveryState ?? '', rateCard.zones ?? [], deliveryPincode);
 
     const zoneMatrix = (rateCard.zoneMatrix ?? {}) as Record<string, Record<string, number>>;
     const slabs      = zoneMatrix[destZone];

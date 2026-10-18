@@ -18,7 +18,9 @@
     "seed:intl-fedex": "npx tsx scripts/seed-intl-fedex.ts",
     "seed:intl-gpx": "npx tsx scripts/seed-intl-gpx-uk.ts",
     "seed:intl-all": "npm run seed:intl-ups && npm run seed:intl-fedex && npm run seed:intl-gpx",
-    "migrate:order-status": "npx tsx scripts/migrate-order-status.ts"
+    "migrate:order-status": "npx tsx scripts/migrate-order-status.ts",
+    "worker": "tsx src/worker.ts",
+    "seed:boxd": "npx tsx scripts/seed-boxd-partner.ts"
   },
   "keywords": [],
   "author": "",
@@ -28,10 +30,12 @@
     "@aws-sdk/client-s3": "^3.1045.0",
     "axios": "^1.16.1",
     "bcrypt": "^6.0.0",
+    "bullmq": "^6.3.11",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^16.4.5",
     "express": "^5.2.1",
+    "ioredis": "^6.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.4.0",
     "multer": "^2.1.1",
