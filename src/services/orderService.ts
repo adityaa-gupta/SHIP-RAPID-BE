@@ -265,7 +265,10 @@ class OrderService {
       placedByAdmin:   false,
     });
     await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
-    if (order.orderType === 'b2c') await enqueueDispatch(String(order._id));  // courier dispatch (no-op w/o Redis)
+    if (order.orderType === 'b2c') {
+      const client = await User.findById(endClientId).select('deliveryType');
+      if (client?.deliveryType === 'auto') await enqueueDispatch(String(order._id));
+    }
     return toPublicOrder(order);
   }
 
@@ -345,7 +348,7 @@ class OrderService {
       placedBy:        new mongoose.Types.ObjectId(adminId),
     });
     await this.bootstrapTracking(order._id as mongoose.Types.ObjectId);
-    if (order.orderType === 'b2c') await enqueueDispatch(String(order._id));  // courier dispatch (no-op w/o Redis)
+    if (order.orderType === 'b2c' && client.deliveryType === 'auto') await enqueueDispatch(String(order._id));
     return toPublicOrder(order);
   }
 
