@@ -8,11 +8,12 @@ import { decryptJson } from '../../crypto';
 import { XpressBeesClient, XbAccount, XbAccountCode } from './xpressBeesClient';
 import { mapXbStatus, isXbTerminal } from './xpressBeesStatusMap';
 
-// XpressBees account → service type code for the manifest API
+// XpressBees account → service type code for the manifest API.
+// Confirmed via live probing: SD, SFC, NDD, SDD, AIR pass validation; SC/ND do not.
 const ACCOUNT_SERVICE_TYPE: Record<string, string> = {
-  SDD: 'SD',
-  NDD: 'ND',
-  SFC: 'SC',
+  SDD: 'SDD',
+  NDD: 'NDD',
+  SFC: 'SFC',
   RVP: 'RVP',
   AIR: 'AIR',
 };
@@ -64,13 +65,20 @@ function loadAccounts(partner: IDeliveryPartner): Partial<Record<XbAccountCode, 
 export class XpressBeesAdapter implements CourierAdapter {
   readonly code = 'xpressbees';
   private client: XpressBeesClient;
+  private accounts: Partial<Record<XbAccountCode, XbAccount>>;
 
   constructor(partner: IDeliveryPartner) {
-    const accounts = loadAccounts(partner);
-    if (Object.keys(accounts).length === 0) {
+    this.accounts = loadAccounts(partner);
+    if (Object.keys(this.accounts).length === 0) {
       throw new CourierError('XpressBees: no account credentials configured', { code: 'XB_NO_CREDENTIALS' });
     }
-    this.client = new XpressBeesClient(accounts);
+    this.client = new XpressBeesClient(this.accounts);
+  }
+
+  private getAccountCreds(code: XbAccountCode): XbAccount {
+    const acct = this.accounts[code];
+    if (!acct) throw new CourierError(`XpressBees account '${code}' not configured`, { code: 'XB_NO_ACCOUNT' });
+    return acct;
   }
 
   // Pick the XpressBees account code based on order type + shipment type.
@@ -96,6 +104,7 @@ export class XpressBeesAdapter implements CourierAdapter {
   // ── Create shipment ─────────────────────────────────────────────────────────
   async createShipment(order: IOrder): Promise<CreateShipmentResult> {
     const accountCode = this.pickAccountCode(order);
+    const acct = this.getAccountCreds(accountCode);
     const serviceType = ACCOUNT_SERVICE_TYPE[accountCode] ?? 'SC';
     const isCod = order.paymentMode === 'cod';
     const deliveryTypeForAwb = isCod ? 'COD' : 'PREPAID';
@@ -131,7 +140,7 @@ export class XpressBeesAdapter implements CourierAdapter {
       declaredValue:    order.orderAmount ?? 0,
       collectibleAmount: isCod ? order.codAmount : 0,
       serviceType,
-      pickupVendorCode: undefined, // set if partner credentials include it
+      pickupVendorCode: acct.pickupVendorCode || 'DEFAULT',
       pickup: {
         name:    p.companyName || 'Shipper',
         address: p.line1 + (p.line2 ? `, ${p.line2}` : ''),

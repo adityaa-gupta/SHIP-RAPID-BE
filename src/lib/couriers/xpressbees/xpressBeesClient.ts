@@ -228,7 +228,7 @@ export class XpressBeesClient {
         InvoiceDate: `${dd}-${mm}-${yyyy}`,
         InvoiceNumber: `INV-${order.orderNo}`,
         InvoiceValue: Number(declared),
-        IsSellerRegUnderGST: 'N',
+        IsSellerRegUnderGST: 'no',
         ProductUniqueID: null,
         SellerAddress: order.pickup.address,
         SellerGSTRegNumber: '',
