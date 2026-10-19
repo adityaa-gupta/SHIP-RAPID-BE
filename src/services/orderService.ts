@@ -162,6 +162,12 @@ const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean } = {}) =>
   notes:            order.notes,
   createdAt:        order.createdAt,
 
+  // Populated client field (present when endClientId was populated)
+  clientDeliveryType: (() => {
+    const c = order.endClientId as unknown as { deliveryType?: string } | null;
+    return c?.deliveryType ?? null;
+  })(),
+
   // Dispatch / courier fields
   awb:                   order.awb ?? null,
   partnerOrderId:        order.partnerOrderId ?? null,
@@ -569,7 +575,7 @@ class OrderService {
     const filter: Record<string, unknown> = { _id: orderId, deletedAt: null };
     if (opts.endClientId) filter.endClientId = new mongoose.Types.ObjectId(opts.endClientId);
 
-    const order = await Order.findOne(filter).populate('endClientId', 'name email');
+    const order = await Order.findOne(filter).populate('endClientId', 'name email deliveryType');
     if (!order) throw AppError.notFound('Order');
 
     const tracking = await orderTrackingService.listForOrder(
