@@ -5,7 +5,7 @@
   },
   "variable": [
     { "key": "base_url", "value": "https://api.boxdlogistics.com" },
-    { "key": "token", "value": "f96026552339d360e94c9d89b7743d9421be04e4e677fb8f9a785cdbb20350a0" },
+    { "key": "token", "value": "YOUR_BOXD_API_TOKEN_HERE" },
     { "key": "warehouse_id", "value": "82710", "description": "Fillpack Technology — Thane 421506" },
     { "key": "order_id", "value": "", "description": "Filled automatically after Create Order" },
     { "key": "awb_number", "value": "", "description": "Filled after Ship Order" }
