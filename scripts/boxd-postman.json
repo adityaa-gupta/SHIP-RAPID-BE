@@ -1,0 +1,225 @@
+{
+  "info": {
+    "name": "Boxd Logistics API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://api.boxdlogistics.com" },
+    { "key": "token", "value": "f96026552339d360e94c9d89b7743d9421be04e4e677fb8f9a785cdbb20350a0" },
+    { "key": "warehouse_id", "value": "82710", "description": "Fillpack Technology — Thane 421506" },
+    { "key": "order_id", "value": "", "description": "Filled automatically after Create Order" },
+    { "key": "awb_number", "value": "", "description": "Filled after Ship Order" }
+  ],
+  "item": [
+    {
+      "name": "1. Rate Calculator",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/seller/v1/rate-calculator/?payment_mode=prepaid&pickup_pincode=421506&shipping_pincode=400001&package_length_in_cm=20&package_breadth_in_cm=15&package_height_in_cm=10&package_weight_in_gm=500",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "rate-calculator", ""],
+          "query": [
+            { "key": "payment_mode", "value": "prepaid" },
+            { "key": "pickup_pincode", "value": "421506" },
+            { "key": "shipping_pincode", "value": "400001" },
+            { "key": "package_length_in_cm", "value": "20" },
+            { "key": "package_breadth_in_cm", "value": "15" },
+            { "key": "package_height_in_cm", "value": "10" },
+            { "key": "package_weight_in_gm", "value": "500" }
+          ]
+        },
+        "description": "Check available couriers and rates for a route. Change pickup_pincode and shipping_pincode as needed."
+      }
+    },
+    {
+      "name": "2. Create Order",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const res = pm.response.json();",
+              "if (res.id) {",
+              "  pm.collectionVariables.set('order_id', String(res.id));",
+              "  console.log('order_id set to', res.id);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_number\": \"SHL-MANUAL-001\",\n  \"warehouse_id\": {{warehouse_id}},\n  \"shipping_name\": \"Test Customer\",\n  \"shipping_phone_number\": \"9876543210\",\n  \"shipping_address_line1\": \"45 MG Road\",\n  \"shipping_address_line2\": \"\",\n  \"shipping_landmark\": \"\",\n  \"shipping_pincode\": \"400001\",\n  \"shipping_city\": \"Mumbai\",\n  \"shipping_state\": \"Maharashtra\",\n  \"shipping_country\": \"India\",\n  \"billing_name\": \"Test Customer\",\n  \"billing_phone_number\": \"9876543210\",\n  \"billing_address_line1\": \"45 MG Road\",\n  \"billing_address_line2\": \"\",\n  \"billing_pincode\": \"400001\",\n  \"billing_city\": \"Mumbai\",\n  \"billing_state\": \"Maharashtra\",\n  \"billing_country\": \"India\",\n  \"customer_name\": \"Test Customer\",\n  \"customer_phone_number\": \"9876543210\",\n  \"customer_email\": \"\",\n  \"package_length_in_cm\": \"20\",\n  \"package_breadth_in_cm\": \"15\",\n  \"package_height_in_cm\": \"10\",\n  \"package_weight_in_gm\": \"500\",\n  \"payment_mode\": \"prepaid\",\n  \"is_cod\": false,\n  \"cod_collectable_amount\": 0,\n  \"total_amount\": 999,\n  \"subtotal_amount\": 999,\n  \"is_reverse\": false,\n  \"products\": [\n    {\n      \"sku\": \"TEST-SKU-001\",\n      \"name\": \"Test Item\",\n      \"quantity\": 1,\n      \"unit_price\": 999,\n      \"hsn_code\": \"\",\n      \"weight_in_gm\": 500\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/seller/v1/order/create/",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "order", "create", ""]
+        },
+        "description": "Creates an order. order_id is auto-saved to collection variable. Check is_valid=true before shipping."
+      }
+    },
+    {
+      "name": "3. Ship Order (auto-assign courier)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const res = pm.response.json();",
+              "if (res.awb_number) {",
+              "  pm.collectionVariables.set('awb_number', String(res.awb_number));",
+              "  console.log('AWB set to', res.awb_number);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_id\": \"{{order_id}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/seller/v1/order/ship/",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "order", "ship", ""]
+        },
+        "description": "Ships the order using Boxd's auto courier selection (based on your Carrier Choice preferences). AWB is auto-saved to collection variable."
+      }
+    },
+    {
+      "name": "3b. Ship Order (specific courier)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"courier_id\": 67\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/seller/v1/order/ship/",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "order", "ship", ""]
+        },
+        "description": "Ship with a specific courier. courier_id=67 is Delhivery-W. Change as needed from rate calculator results."
+      }
+    },
+    {
+      "name": "4. Track Shipment",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/seller/v1/order/tracking/?awb_number={{awb_number}}",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "order", "tracking", ""],
+          "query": [
+            { "key": "awb_number", "value": "{{awb_number}}" }
+          ]
+        },
+        "description": "Track a shipment by AWB number."
+      }
+    },
+    {
+      "name": "5. Get Label",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_ids\": [\"{{order_id}}\"]\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/seller/v1/order/label/",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "order", "label", ""]
+        },
+        "description": "Returns a download_url for the AWB label PDF."
+      }
+    },
+    {
+      "name": "6. Cancel Shipment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"awb_number\": \"{{awb_number}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/seller/v1/order/cancel-shipment/",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "order", "cancel-shipment", ""]
+        },
+        "description": "Cancel a shipped order."
+      }
+    },
+    {
+      "name": "7. NDR List",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/seller/v1/ndr/by-awbs/?awb_numbers={{awb_number}}",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "ndr", "by-awbs", ""],
+          "query": [
+            { "key": "awb_numbers", "value": "{{awb_number}}" }
+          ]
+        },
+        "description": "Get NDR (failed delivery) records for given AWB numbers."
+      }
+    },
+    {
+      "name": "8. Create Warehouse",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Token {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"full_name\": \"Pickup Contact Name\",\n  \"warehouse_name\": \"my-warehouse-name\",\n  \"address_line1\": \"123 Street Name\",\n  \"city\": \"City\",\n  \"state\": \"State\",\n  \"pincode\": \"110001\",\n  \"country\": \"India\",\n  \"phone_number\": \"9999999999\",\n  \"same_as_rto_address\": true\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/seller/v1/warehouse/create/",
+          "host": ["{{base_url}}"],
+          "path": ["seller", "v1", "warehouse", "create", ""]
+        },
+        "description": "Create a new pickup warehouse. Must be verified on the Boxd dashboard before use."
+      }
+    }
+  ]
+}

@@ -5,15 +5,16 @@ import { CourierError } from '../CourierAdapter';
 //   2. `XBKey` header                            — AWB generation (.svc endpoints, plain HTTP)
 
 const URLS = {
-  auth:          'https://userauthapis.xbees.in/api/auth/generateToken',
-  pincode:       'https://xbmasterapi.xbees.in/expose/get/serviceabilitypincode/details',
-  awbGenerate:   'http://xbclientapi.xbees.in/POSTShipmentService.svc/AWBNumberSeriesGeneration',
-  awbSeries:     'http://xbclientapi.xbees.in/TrackingService.svc/GetAWBNumberGeneratedSeries',
-  manifest:      'https://apishipmentmanifestation.xbees.in/shipmentmanifestation/forward',
-  currentStatus: 'https://apishipmenttracking.xbees.in/GetCurrentShipmentStatus',
-  auditLog:      'https://apishipmenttracking.xbees.in/GetShipmentAuditLog',
-  rto:           'https://clientshipupdatesapi.xbees.in/forwardcancellation',
-  ndr:           'https://clientshipupdatesapi.xbees.in/client/UpdateNDRDeferredDeliveryDate',
+  auth:             'https://userauthapis.xbees.in/api/auth/generateToken',
+  pincode:          'https://xbmasterapi.xbees.in/expose/get/serviceabilitypincode/details',
+  awbGenerate:      'http://xbclientapi.xbees.in/POSTShipmentService.svc/AWBNumberSeriesGeneration',
+  awbSeries:        'http://xbclientapi.xbees.in/TrackingService.svc/GetAWBNumberGeneratedSeries',
+  manifest:         'https://apishipmentmanifestation.xbees.in/shipmentmanifestation/forward',
+  reverseManifest:  'https://apishipmentmanifestation.xbees.in/shipmentmanifestation/reverse',
+  currentStatus:    'https://apishipmenttracking.xbees.in/GetCurrentShipmentStatus',
+  auditLog:         'https://apishipmenttracking.xbees.in/GetShipmentAuditLog',
+  rto:              'https://clientshipupdatesapi.xbees.in/forwardcancellation',
+  ndr:              'https://clientshipupdatesapi.xbees.in/client/UpdateNDRDeferredDeliveryDate',
 };
 
 const TIMEOUT_MS = 30_000;
@@ -257,6 +258,59 @@ export class XpressBeesClient {
     return { awb: String(json.AWBNo ?? order.airWayBillNO), raw: json };
   }
 
+  // Reverse pickup manifest (RVP account). Same payload as forward + ProductID field.
+  async createReverseShipment(code: string, order: XbShipmentInput): Promise<{ awb: string; raw: Record<string, unknown> }> {
+    const { businessAccount } = this.getAccount(code.toUpperCase());
+    if (!order.airWayBillNO) throw new CourierError('createReverseShipment: airWayBillNO required', { code: 'XB_NO_AWB' });
+    const addr = (p: XbParty) => [{ Address: p.address, City: p.city, EmailID: p.email ?? '', Name: p.name, PinCode: String(p.pincode), State: p.state, Type: 'Primary' }];
+    const contact = (p: XbParty) => [{ PhoneNo: String(p.phone), Type: 'Primary', VirtualNumber: null }];
+    const geo = { IsGenSecurityCode: null, SecurityCode: null, IsGeoFencingEnabled: false, Latitude: '', Longitude: '', ServiceRadius: '' };
+    const rto = order.rto ?? order.drop;
+    const isCod = /cod/i.test(order.orderType ?? '');
+    const declared = String(order.declaredValue);
+    const pkg = order.package;
+
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2, '0');
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const yyyy = today.getFullYear();
+
+    const body = {
+      AirWayBillNO: String(order.airWayBillNO),
+      BusinessAccountName: businessAccount,
+      ProductID: order.productId ?? order.orderNo,
+      OrderNo: order.orderNo,
+      SubOrderNo: order.subOrderNo ?? `${order.orderNo}-1`,
+      OrderType: isCod ? 'COD' : 'PrePaid',
+      CollectibleAmount: String(isCod ? (order.collectibleAmount ?? order.declaredValue) : 0),
+      DeclaredValue: declared,
+      PickupType: order.pickupType ?? 'Vendor',
+      Quantity: String(order.quantity ?? 1),
+      ServiceType: order.serviceType ?? 'SFC',
+      // For reverse: DropDetails = warehouse (destination), PickupDetails = customer (source)
+      DropDetails:   { Addresses: addr(order.drop),    ContactDetails: contact(order.drop),    ...geo },
+      PickupDetails: { Addresses: addr(order.pickup),  ContactDetails: contact(order.pickup),  PickupVendorCode: order.pickupVendorCode ?? 'DEFAULT', ...geo },
+      RTODetails:    { Addresses: addr(rto),            ContactDetails: contact(rto) },
+      Instruction: '', CustomerPromiseDate: null, IsCommercialProperty: null, IsDGShipmentType: null, IsOpenDelivery: null, IsSameDayDelivery: null,
+      ManifestID: order.manifestId ?? order.orderNo, MultiShipmentGroupID: null, SenderName: null, IsEssential: 'false', IsSecondaryPacking: 'false',
+      PackageDetails: { Dimensions: { Height: String(pkg.height), Length: String(pkg.length), Width: String(pkg.width) }, Weight: { BillableWeight: String(pkg.billableWeight), PhyWeight: String(pkg.phyWeight), VolWeight: String(pkg.volWeight) } },
+      GSTMultiSellerInfo: [{
+        BuyerGSTRegNumber: '', EBNExpiryDate: null, EWayBillSrcNumber: '', InvoiceDate: `${dd}-${mm}-${yyyy}`,
+        InvoiceNumber: `INV-${order.orderNo}`, InvoiceValue: Number(declared), IsSellerRegUnderGST: 'no',
+        ProductUniqueID: null, SellerAddress: order.drop.address, SellerGSTRegNumber: '',
+        SellerName: order.drop.name, SellerPincode: String(order.drop.pincode), SupplySellerStatePlace: order.drop.state,
+        HSNDetails: [{ ProductCategory: 'General', ProductDesc: order.productDesc ?? 'Return Item', CGSTAmount: '0', Discount: null, GSTTAXRateIGSTN: '0', GSTTaxRateCGSTN: '0', GSTTaxRateSGSTN: '0', GSTTaxTotal: '0', HSNCode: order.hsnCode ?? '', IGSTAmount: '0', ProductQuantity: String(order.quantity ?? 1), SGSTAmount: '0', TaxableValue: Number(declared) }],
+      }],
+    };
+
+    const json = await this.tokenPost(code, URLS.reverseManifest, body);
+    this.assertOk(json, 'reverseManifest');
+    if (/already exists/i.test(String(json.ReturnMessage ?? ''))) {
+      throw new CourierError(`reverseManifest: duplicate AWB (${json.ReturnMessage})`, { code: 'XB_DUPLICATE', raw: json });
+    }
+    return { awb: String(json.AWBNo ?? order.airWayBillNO), raw: json };
+  }
+
   async getCurrentShipmentStatus(code: string, awb: string): Promise<Record<string, unknown>> {
     return this.tokenPost(code, URLS.currentStatus, { AWBNumber: String(awb) });
   }
@@ -314,6 +368,7 @@ export interface XbShipmentInput {
   quantity?:         number;
   productDesc?:      string;
   hsnCode?:          string;
+  productId?:        string; // required for RVP reverse manifest
   package: {
     length:         number;
     width:          number;

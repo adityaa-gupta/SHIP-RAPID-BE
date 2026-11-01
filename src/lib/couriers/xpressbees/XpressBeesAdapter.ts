@@ -109,20 +109,24 @@ export class XpressBeesAdapter implements CourierAdapter {
     const isCod = order.paymentMode === 'cod';
     const deliveryTypeForAwb = isCod ? 'COD' : 'PREPAID';
 
+    const isRvp = accountCode === 'RVP';
+
     // Step 1 + 2: generate AWB batch and pick first AWB
+    // RVP uses ServiceType: 'REVERSE' for AWB generation; all others use 'FORWARD'
+    const awbServiceType = isRvp ? 'REVERSE' : 'FORWARD';
     const batchId = await this.client.generateAwbBatch(accountCode, {
       businessUnit:  'ECOM',
-      serviceType:   'FORWARD',
+      serviceType:   awbServiceType,
       deliveryType:  ACCOUNT_AWB_DELIVERY_TYPE[accountCode] ?? 'PREPAID',
     });
     const awbs = await this.client.getAwbSeries(accountCode, batchId, {
       businessUnit: 'ECOM',
-      serviceType:  'FORWARD',
+      serviceType:  awbServiceType,
       deliveryType: deliveryTypeForAwb,
     });
     const awb = awbs[0];
 
-    // Step 3: create the forward shipment manifest
+    // Build shared shipment payload
     const p = order.pickup;
     const r = order.recipient;
     const ra = r.address;
@@ -133,7 +137,7 @@ export class XpressBeesAdapter implements CourierAdapter {
       : phyWeightKg;
     const billable = parseFloat(Math.max(phyWeightKg, volWeightKg).toFixed(3));
 
-    const result = await this.client.createForwardShipment(accountCode, {
+    const shipmentPayload = {
       airWayBillNO:     awb,
       orderNo:          order.orderNumber,
       orderType:        isCod ? 'COD' : 'PrePaid',
@@ -158,6 +162,7 @@ export class XpressBeesAdapter implements CourierAdapter {
         phone:   phoneDigits(r.phone),
       },
       productDesc: order.package.description ?? order.sku ?? 'Item',
+      productId:   order.sku ?? order.orderNumber, // required for RVP reverse manifest
       hsnCode:     order.hsnCode ?? '',
       quantity:    order.noOfBoxes ?? 1,
       package: {
@@ -168,7 +173,12 @@ export class XpressBeesAdapter implements CourierAdapter {
         volWeight:      volWeightKg,
         billableWeight: billable,
       },
-    });
+    };
+
+    // Step 3: manifest — RVP uses reverse endpoint, others use forward
+    const result = isRvp
+      ? await this.client.createReverseShipment(accountCode, shipmentPayload)
+      : await this.client.createForwardShipment(accountCode, shipmentPayload);
 
     return {
       awb:              result.awb,
@@ -176,7 +186,7 @@ export class XpressBeesAdapter implements CourierAdapter {
       courierName:      `XpressBees ${accountCode}`,
       courierKeyword:   `xpressbees_${accountCode.toLowerCase()}`,
       routeCode:        null,
-      partnerCharges:   null, // XpressBees doesn't return charges in the manifest response
+      partnerCharges:   null,
     };
   }
 
