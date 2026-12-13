@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { submitKycSchema, reviewKycSchema } from "../validators/kycValidator";
 import { successResponse, errorResponse } from "../helpers/responseHelper";
+import { signFileFields } from "../lib/storage";
 import { AppError } from "../lib/AppError";
 import * as kycService from "../services/kycService";
 
@@ -48,7 +49,7 @@ export const submitKyc = async (req: Request, res: Response): Promise<void> => {
       req.body as Record<string, unknown>,
       files,
     );
-    successResponse(res, { kyc }, null, 201);
+    successResponse(res, { kyc: await signFileFields(kyc) }, null, 201);
   } catch (error) {
     handleError(res, error, "submitKyc");
   }
@@ -65,7 +66,7 @@ export const saveKycDraft = async (
       req.body as Record<string, unknown>,
       files,
     );
-    successResponse(res, { kyc }, null, 201);
+    successResponse(res, { kyc: await signFileFields(kyc) }, null, 201);
   } catch (error) {
     handleError(res, error, "saveKycDraft");
   }
@@ -74,7 +75,7 @@ export const saveKycDraft = async (
 export const getMyKyc = async (req: Request, res: Response): Promise<void> => {
   try {
     const kyc = await kycService.getMyKyc(req.user!.id);
-    successResponse(res, { kyc });
+    successResponse(res, { kyc: await signFileFields(kyc) });
   } catch (error) {
     handleError(res, error, "getMyKyc");
   }
@@ -96,7 +97,7 @@ export const getKycById = async (
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const kyc = await kycService.getKycById(id);
-    successResponse(res, { kyc });
+    successResponse(res, { kyc: await signFileFields(kyc) });
   } catch (error) {
     handleError(res, error, "getKycById");
   }
@@ -106,7 +107,7 @@ export const getKycByClientId = async (req: Request, res: Response): Promise<voi
   try {
     const clientId = Array.isArray(req.params.clientId) ? req.params.clientId[0] : req.params.clientId;
     const kyc = await kycService.getKycByClientId(clientId);
-    successResponse(res, { kyc });
+    successResponse(res, { kyc: await signFileFields(kyc) });
   } catch (error) {
     handleError(res, error, "getKycByClientId");
   }
@@ -128,7 +129,7 @@ export const reviewKyc = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const kyc = await kycService.reviewKyc(id, req.user!.id, parsed.data);
-    successResponse(res, { kyc });
+    successResponse(res, { kyc: await signFileFields(kyc) });
   } catch (error) {
     handleError(res, error, "reviewKyc");
   }
