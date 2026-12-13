@@ -1,12 +1,11 @@
 name: Deploy Backend
 
-# Manual-only for now so it doesn't fail before AWS is set up.
-# Once the repo secrets/variables below exist, uncomment the `push` trigger
-# to deploy automatically on every merge to main.
+# Runs on every merge to main. The `production` environment requires an
+# approval from a reviewer before the deploy job starts.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-  # push:
-  #   branches: [main]
 
 permissions:
   id-token: write        # for AWS OIDC (keyless auth)
@@ -15,6 +14,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production
     env:
       IMAGE: ${{ vars.ECR_REGISTRY }}/shiprapid-be
     steps:
