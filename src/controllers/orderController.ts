@@ -3,6 +3,7 @@ import { Request, Response } from 'express';
 import orderService from '../services/orderService';
 import dispatchService from '../services/dispatchService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
+import { signFileFields, getSignedFileUrl } from "../lib/storage";
 import {
   createOrderSchema,
   adminCreateOrderSchema,
@@ -93,7 +94,7 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
   }
   try {
     const order = await orderService.createOrder(req.user!.id, parsed.data);
-    successResponse(res, { order }, null, 201);
+    successResponse(res, { order: await signFileFields(order) }, null, 201);
   } catch (error) {
     handleError(res, error, 'createOrder');
   }
@@ -131,7 +132,7 @@ export const getMyOrder = async (req: Request, res: Response): Promise<void> => 
       req.params.id as string,
       { endClientId: req.user!.id },
     );
-    successResponse(res, { order, tracking });
+    successResponse(res, { order: await signFileFields(order), tracking });
   } catch (error) {
     handleError(res, error, 'getMyOrder');
   }
@@ -166,7 +167,7 @@ export const adminCreateOrder = async (req: Request, res: Response): Promise<voi
   }
   try {
     const order = await orderService.createOrderForClient(req.user!.id, parsed.data);
-    successResponse(res, { order }, null, 201);
+    successResponse(res, { order: await signFileFields(order) }, null, 201);
   } catch (error) {
     handleError(res, error, 'adminCreateOrder');
   }
@@ -178,7 +179,7 @@ export const adminGetOrder = async (req: Request, res: Response): Promise<void> 
       req.params.id as string,
       { populateChangedBy: true, unmaskAadhaar: true },
     );
-    successResponse(res, { order, tracking });
+    successResponse(res, { order: await signFileFields(order), tracking });
   } catch (error) {
     handleError(res, error, 'adminGetOrder');
   }
@@ -194,7 +195,7 @@ export const createInternationalOrder = async (req: Request, res: Response): Pro
   }
   try {
     const order = await orderService.createInternationalOrder(req.user!.id, parsed.data);
-    successResponse(res, { order }, null, 201);
+    successResponse(res, { order: await signFileFields(order) }, null, 201);
   } catch (error) {
     handleError(res, error, 'createInternationalOrder');
   }
@@ -208,7 +209,7 @@ export const adminCreateInternationalOrder = async (req: Request, res: Response)
   }
   try {
     const order = await orderService.createInternationalOrderForClient(req.user!.id, parsed.data);
-    successResponse(res, { order }, null, 201);
+    successResponse(res, { order: await signFileFields(order) }, null, 201);
   } catch (error) {
     handleError(res, error, 'adminCreateInternationalOrder');
   }
@@ -369,14 +370,14 @@ export const adminDispatchOrder = async (req: Request, res: Response): Promise<v
   try {
     await dispatchService.dispatchNow(req.params.id as string);
     const { order } = await orderService.getOrderById(req.params.id as string, { populateChangedBy: true });
-    successResponse(res, { order });
+    successResponse(res, { order: await signFileFields(order) });
   } catch (error) { handleError(res, error, 'adminDispatchOrder'); }
 };
 
 export const adminGetOrderLabel = async (req: Request, res: Response): Promise<void> => {
   try {
     const labelUrl = await dispatchService.getLabel(req.params.id as string);
-    successResponse(res, { labelUrl });
+    successResponse(res, { labelUrl: await getSignedFileUrl(labelUrl) });
   } catch (error) { handleError(res, error, 'adminGetOrderLabel'); }
 };
 
@@ -384,7 +385,7 @@ export const adminCancelOrder = async (req: Request, res: Response): Promise<voi
   try {
     await dispatchService.cancelOrder(req.params.id as string, req.user!.id);
     const { order } = await orderService.getOrderById(req.params.id as string, { populateChangedBy: true });
-    successResponse(res, { order });
+    successResponse(res, { order: await signFileFields(order) });
   } catch (error) { handleError(res, error, 'adminCancelOrder'); }
 };
 
