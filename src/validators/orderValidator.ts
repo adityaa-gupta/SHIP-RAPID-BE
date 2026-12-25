@@ -159,9 +159,16 @@ export const estimateRateSchema = z.object({
   endClientId:     z.string().optional(),
 });
 
+export const dispatchOrderSchema = z.object({
+  partnerId: z.string().regex(/^[a-f\d]{24}$/i, 'Select a delivery partner'),
+  courierId: z.number().int().positive().nullish(),   // omit = partner picks
+});
+
 export const updateOrderStatusSchema = z.object({
   status: z.enum(ORDER_STATUS_VALUES, 'Invalid order status'),
   note:   z.string().trim().min(1, 'Note is required').max(500, 'Note must be 500 chars or fewer'),
+  // Only for CANCELLED: the shipment was already cancelled in the courier's portal.
+  skipCourier: z.boolean().optional(),
 });
 
 // One row of a bulk status-update spreadsheet (snake_case matches the columns).

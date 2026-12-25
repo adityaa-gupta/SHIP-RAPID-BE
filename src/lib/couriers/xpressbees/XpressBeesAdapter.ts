@@ -1,12 +1,13 @@
 import {
   CourierAdapter, CreateShipmentResult, RateOption, RateInput, TrackingResult,
   TrackingEvent, NdrRecord, NdrActionInput, NdrActionResult, CourierError,
+  DispatchQuote,
 } from '../CourierAdapter';
 import { IOrder } from '../../../models/orderModel';
 import { IDeliveryPartner } from '../../../models/deliveryPartnerModel';
 import { decryptJson } from '../../crypto';
 import { XpressBeesClient, XbAccount, XbAccountCode } from './xpressBeesClient';
-import { mapXbStatus, isXbTerminal } from './xpressBeesStatusMap';
+import { mapXbStatus } from './xpressBeesStatusMap';
 
 // XpressBees account → service type code for the manifest API.
 // Confirmed via live probing: SD, SFC, NDD, SDD, AIR pass validation; SC/ND do not.
@@ -18,17 +19,20 @@ const ACCOUNT_SERVICE_TYPE: Record<string, string> = {
   AIR: 'AIR',
 };
 
-// XpressBees account → DeliveryType for AWB generation
-const ACCOUNT_AWB_DELIVERY_TYPE: Record<string, string> = {
-  SDD: 'PREPAID',
-  NDD: 'PREPAID',
-  SFC: 'PREPAID',
-  RVP: 'PREPAID',  // reverse pickups
-  AIR: 'PREPAID',
-};
+// Delivery pincodes per account (~11.7k entries, one API call) — cached in-process.
+const PINCODE_TTL_MS = 6 * 60 * 60 * 1000;
+const pincodeCache = new Map<XbAccountCode, { pincodes: Set<string>; expiresAt: number }>();
 
 function phoneDigits(phone?: string | null): string {
   return String(phone ?? '').replace(/\D/g, '').slice(-10);
+}
+
+// "25-12-2026 12:37:15", Indian time.
+export function parseXbDate(value: string): Date | undefined {
+  const m = /^(\d{2})-(\d{2})-(\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(value.trim());
+  if (!m) return undefined;
+  const d = new Date(`${m[3]}-${m[2]}-${m[1]}T${m[4]}+05:30`);
+  return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
 function gramsToKg(grams: number): number {
@@ -101,6 +105,25 @@ export class XpressBeesAdapter implements CourierAdapter {
     return true; // Rate check not available; dispatch call will fail if unserviceable.
   }
 
+  private async deliveryPincodes(code: XbAccountCode): Promise<Set<string>> {
+    const cached = pincodeCache.get(code);
+    if (cached && cached.expiresAt > Date.now()) return cached.pincodes;
+    const list = await this.client.checkPincodeServiceability(code) as Array<{ pincode?: string | number }>;
+    const pincodes = new Set(list.map(p => String(p.pincode)));
+    if (pincodes.size > 0) pincodeCache.set(code, { pincodes, expiresAt: Date.now() + PINCODE_TTL_MS });
+    return pincodes;
+  }
+
+  async getDispatchQuote(order: IOrder): Promise<DispatchQuote> {
+    const code = this.pickAccountCode(order);
+    this.getAccountCreds(code);
+    // The list covers forward deliveries only; reverse pickups can't be pre-checked.
+    if (code === 'RVP') return { serviceable: true, reason: null, couriers: [] };
+    const pincode = order.recipient.address.pincode;
+    const serviceable = (await this.deliveryPincodes(code)).has(pincode);
+    return { serviceable, reason: serviceable ? null : `Does not deliver to ${pincode}`, couriers: [] };
+  }
+
   // ── Create shipment ─────────────────────────────────────────────────────────
   async createShipment(order: IOrder): Promise<CreateShipmentResult> {
     const accountCode = this.pickAccountCode(order);
@@ -117,7 +140,7 @@ export class XpressBeesAdapter implements CourierAdapter {
     const batchId = await this.client.generateAwbBatch(accountCode, {
       businessUnit:  'ECOM',
       serviceType:   awbServiceType,
-      deliveryType:  ACCOUNT_AWB_DELIVERY_TYPE[accountCode] ?? 'PREPAID',
+      deliveryType:  deliveryTypeForAwb,   // must match the series fetch below
     });
     const awbs = await this.client.getAwbSeries(accountCode, batchId, {
       businessUnit: 'ECOM',
@@ -192,44 +215,33 @@ export class XpressBeesAdapter implements CourierAdapter {
 
   // ── Tracking ────────────────────────────────────────────────────────────────
   async track(awb: string): Promise<TrackingResult> {
-    // Try SFC first (most common); current status doesn't require account-specific auth for most accounts.
-    // If the account that dispatched is unknown at tracking time, SFC token works for cross-account AWBs
-    // on the same business group (RUDRA VIRAAJ).
-    const accountCode: XbAccountCode = 'SFC';
-    const [statusRes, logRes] = await Promise.allSettled([
-      this.client.getCurrentShipmentStatus(accountCode, awb),
-      this.client.getShipmentAuditLog(accountCode, awb),
-    ]);
+    // The account isn't known here; the SFC login reads any AWB of the same business group.
+    const log = await this.client.getShipmentAuditLog('SFC', awb);
+    const returnCode = String(log.ReturnCode ?? '');
+    if (returnCode !== '100' && returnCode !== '103') {   // 103 = no details for this AWB (yet)
+      throw new CourierError(`XpressBees tracking: ${log.ReturnMessage ?? 'unexpected response'}`, { code: 'XB_TRACK_FAILED', httpStatus: 400, raw: log });
+    }
 
-    const statusData = statusRes.status === 'fulfilled' ? statusRes.value : {};
-    const logData    = logRes.status === 'fulfilled'    ? logRes.value    : {};
-
-    const currentRaw = String((statusData as Record<string, unknown>).ShipmentStatus ?? (statusData as Record<string, unknown>).Status ?? '');
-    const isRto = /rto/i.test(currentRaw);
-
-    // Build event list from audit log
-    const auditList = Array.isArray((logData as Record<string, unknown>).AuditLog)
-      ? (logData as Record<string, unknown>).AuditLog as Array<Record<string, unknown>>
-      : [];
-
-    const events: TrackingEvent[] = auditList.map((h, idx) => {
-      const rawStatus = String(h.StatusCode ?? h.Status ?? h.ActivityCode ?? '');
+    const rows = Array.isArray(log.ShipmentLogDetails) ? log.ShipmentLogDetails as Array<Record<string, unknown>> : [];
+    const events: TrackingEvent[] = rows.map((h) => {
+      const rawStatus = String(h.ShipmentStatus ?? '');
+      const title = String(h.Description ?? '');
+      const detail = String(h.Process ?? '');
+      const datetime = String(h.ShipmentStatusDateTime ?? '');
       return {
-        partnerEventId: String(h.AuditID ?? h.TrackingID ?? idx),
+        partnerEventId: `${rawStatus}|${datetime}`,   // XpressBees sends no event id
         rawStatus,
-        mappedStatus: mapXbStatus(rawStatus),
-        description: h.ActivityDescription ? String(h.ActivityDescription) : undefined,
-        location: h.Location ?? h.City ? String(h.Location ?? h.City) : undefined,
-        datetime: h.ActivityDate ? String(h.ActivityDate) : undefined,
+        mappedStatus: mapXbStatus(rawStatus, title),
+        description: detail && detail !== title ? `${title}: ${detail}` : title || undefined,
+        location: h.City ? String(h.City) : undefined,
+        datetime,
+        occurredAt: parseXbDate(datetime),
       };
-    });
+    }).reverse()   // sent newest first; the stable sort keeps same-second events in order
+      .sort((x, y) => (x.occurredAt?.getTime() ?? 0) - (y.occurredAt?.getTime() ?? 0));
 
-    return {
-      currentRawStatus: currentRaw,
-      isRto,
-      rtoAwb: null,
-      events,
-    };
+    const current = events[events.length - 1]?.rawStatus ?? '';
+    return { currentRawStatus: current, isRto: /^rt|^rao$/i.test(current), rtoAwb: null, events };
   }
 
   // ── Label ───────────────────────────────────────────────────────────────────
@@ -313,10 +325,5 @@ export class XpressBeesAdapter implements CourierAdapter {
       const msg = err instanceof Error ? err.message : String(err);
       return { success: false, message: msg, raw: err };
     }
-  }
-
-  // ── Terminal check (for tracking sync) ──────────────────────────────────────
-  isTerminal(rawStatus: string): boolean {
-    return isXbTerminal(rawStatus);
   }
 }
