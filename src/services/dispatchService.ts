@@ -228,7 +228,9 @@ class DispatchService {
       let outcome = 'Cancelled before dispatch';
       if (callCourier) outcome = `Cancelled with ${await this.cancelWithCourier(order)}, AWB ${order.awb}`;
       else if (order.awb) outcome = `Cancelled here only; courier not contacted, AWB ${order.awb}`;
-      else if (order.partnerOrderId) {
+
+      // Boxd cancels only the shipment; its order goes back to "new" and could be shipped again.
+      if (order.partnerOrderId) {
         await Order.updateOne({ _id: order._id }, { $set: { leftoverBoxdOrderId: order.partnerOrderId } });
       }
 
