@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { Order, IOrder } from '../models/orderModel';
+import { OrderTracking } from '../models/orderTrackingModel';
 import { User } from '../models/userModel';
 import { enqueueDispatch } from '../lib/queue';
 import { RateCard, IRateCard } from '../models/rateCardModel';
@@ -177,6 +178,7 @@ const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean } = {}) =>
   routeCode:             order.routeCode ?? null,
   partnerCharges:        order.partnerCharges ?? null,
   dispatchError:         order.dispatchError ?? null,
+  leftoverBoxdOrderId:   order.leftoverBoxdOrderId ?? null,
 
   // International fields — null for domestic orders
   internationalSubtype: order.internationalSubtype ?? null,
@@ -611,6 +613,8 @@ class OrderService {
   async bulkUpdateOrderStatus(
     adminId: string,
     rows: { row: number; data: BulkStatusRow }[],
+    // Passed in because dispatchService (which talks to couriers) already imports this service.
+    cancelOrder: (orderId: string, note: string) => Promise<unknown>,
   ) {
     const updated: { row: number; orderNumber: string; status: string }[] = [];
     const failed:  { row: number; errors: string[] }[] = [];
@@ -629,11 +633,14 @@ class OrderService {
         continue;
       }
       try {
-        await this.updateOrderStatus(String(order._id), data.status as OrderStatus, {
-          source:    TRACKING_SOURCE.ADMIN,
-          changedBy: adminId,
-          note:      data.note ?? 'Bulk status update',
-        });
+        const note = data.note ?? 'Bulk status update';
+        if (data.status === ORDER_STATUS.CANCELLED) {
+          await cancelOrder(String(order._id), note);
+        } else {
+          await this.updateOrderStatus(String(order._id), data.status as OrderStatus, {
+            source: TRACKING_SOURCE.ADMIN, changedBy: adminId, note,
+          });
+        }
         updated.push({ row, orderNumber: data.order_number, status: data.status });
       } catch (err) {
         const message = err instanceof AppError ? err.message : 'Failed to update';
@@ -642,6 +649,34 @@ class OrderService {
     }
 
     return { successCount: updated.length, skippedCount: skipped, failedCount: failed.length, updated, failed };
+  }
+
+  /**
+   * Record one courier event. Every event gets a timeline row, which is also how
+   * the next sync knows to skip it. The status only moves when the event maps to a
+   * different one and no admin has set the status since the event happened.
+   * Returns true if the status changed.
+   */
+  async recordPartnerEvent(orderId: string, status: OrderStatus | null, ev: {
+    partnerStatus: string; partnerEventId: string; note?: string; occurredAt?: Date;
+  }): Promise<boolean> {
+    const order = await Order.findOne({ _id: orderId, deletedAt: null }).select('status');
+    if (!order) throw AppError.notFound('Order');
+
+    const overridden = ev.occurredAt && await OrderTracking.exists({
+      orderId: order._id, source: TRACKING_SOURCE.ADMIN, createdAt: { $gt: ev.occurredAt },
+    });
+    if (status && status !== order.status && !overridden) {
+      await this.updateOrderStatus(orderId, status, { source: TRACKING_SOURCE.PARTNER_SYNC, ...ev });
+      return true;
+    }
+    await orderTrackingService.recordEvent({
+      orderId: order._id as mongoose.Types.ObjectId,
+      status:  status ?? order.status,
+      source:  TRACKING_SOURCE.PARTNER_SYNC,
+      ...ev,
+    });
+    return false;
   }
 
   /**
@@ -659,6 +694,7 @@ class OrderService {
       partnerEventId?: string;
       changedBy?:      string;
       note?:           string;
+      occurredAt?:     Date;
     },
   ) {
     const order = await Order.findOne({ _id: orderId, deletedAt: null });
@@ -678,6 +714,7 @@ class OrderService {
       partnerEventId: opts.partnerEventId,
       changedBy:      opts.changedBy ? new mongoose.Types.ObjectId(opts.changedBy) : null,
       note:           opts.note,
+      occurredAt:     opts.occurredAt,
     });
 
     // Targeted update — avoids full-document re-validation via save(), which would

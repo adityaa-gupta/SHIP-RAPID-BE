@@ -22,10 +22,11 @@ npm run worker           # runs the BullMQ workers (needs REDIS_URL)
 Assign Boxd to a client: set `user.assignedDeliveryPartnerId` to the Boxd partner `_id` (auto routing).
 
 ## Flow
-- **Dispatch** (`place-order-with-partner`): on B2C order creation (or `POST /admin/orders/:id/dispatch`). Warehouse (lazy create) → create order (persist `partnerOrderId` before ship) → rate-calculator → pick courier (preferred list → cheapest) → ship (assigns AWB) → `MANIFEST_GENERATED`. Retryable failures (5xx/timeout) retried by BullMQ; non-retryable recorded in `order.dispatchError`.
+- **Admin sends an order** (main path): `GET /admin/orders/:id/dispatch-options` lists active partners for the order type with live serviceability/rates; `POST /admin/orders/:id/dispatch` `{ partnerId, courierId? }` books it. `dispatchingAt` on the order is an atomic claim that prevents double booking.
+- **Dispatch** (`place-order-with-partner`): on B2C order creation for `auto` clients (needs `REDIS_URL`). Warehouse (lazy create) → create order (persist `partnerOrderId` before ship) → rate-calculator → try couriers in order (preferred list → cheapest, max 15) until one accepts (stops at once on a wallet-balance error); an explicit `courierId` is never substituted → ship (assigns AWB) → `MANIFEST_GENERATED`. Retryable failures (5xx/timeout) retried by BullMQ; non-retryable recorded in `order.dispatchError`.
 - **Tracking** (`tracking-sync`, ~4h): one `GET /order/tracking/?awb_number=` per active shipment; walks `tracking_history`, dedupes on Boxd event `id` (`order_trackings.partnerEventId`), maps status, appends via `updateOrderStatus`.
 - **Label** (`POST /admin/orders/:id/label`): fetch Boxd signed URL → download PDF → store in Supabase → `order.labelUrl` (our URL, not Boxd's expiring one).
-- **Cancel** (`POST /admin/orders/:id/cancel`): `cancel-shipment` if shipped, else local cancel. → `CANCELLED`.
+- **Cancel** (`POST /admin/orders/:id/cancel`): also used by `PATCH .../status` and bulk update when the status is `CANCELLED`. Shipped → the courier cancels first (Boxd `cancel-shipment`, XpressBees `forwardcancellation`) and our status only changes if it confirms; `skipCourier: true` skips that call. Boxd has no API to cancel an unshipped order, and `cancel-shipment` puts the order back to `new`, so in both cases its id is kept in `leftoverBoxdOrderId` and shown to admins.
 - **NDR**: adapter methods `getNdr/reattempt/updateAddress/updateMobile/requestRto` (no UI yet).
 
 ## Endpoints used

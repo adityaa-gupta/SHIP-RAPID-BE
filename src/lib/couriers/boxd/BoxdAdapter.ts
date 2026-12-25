@@ -3,6 +3,7 @@ import axios from 'axios';
 import {
   CourierAdapter, CreateShipmentResult, RateOption, RateInput, TrackingResult,
   TrackingEvent, NdrRecord, NdrActionInput, NdrActionResult, CourierError,
+  DispatchQuote, CreateShipmentOptions,
 } from '../CourierAdapter';
 import { IOrder, Order } from '../../../models/orderModel';
 import { IDeliveryPartner } from '../../../models/deliveryPartnerModel';
@@ -13,6 +14,10 @@ import { mapBoxdStatus } from './boxdStatusMap';
 import { BoxdClient } from './boxdClient';
 
 const DEFAULT_BASE = 'https://api.boxdlogistics.com';
+
+// Boxd's rate API lists couriers that are inactive for the account, so shipping
+// can take several attempts. Bounded so a request can't walk the whole list.
+const MAX_SHIP_ATTEMPTS = 15;
 
 // NDR action paths differ across Boxd docs — kept as config constants.
 // TODO: confirm the correct production paths with Boxd before go-live (spec §12 Q1).
@@ -163,6 +168,7 @@ export class BoxdAdapter implements CourierAdapter {
       package_breadth_in_cm: input.widthCm,
       package_height_in_cm: input.heightCm,
       package_weight_in_gm: input.weightGrams,
+      ...(input.paymentMode === 'cod' ? { cod_collectable_amount: input.codAmount ?? 0 } : {}),
     });
     return (raw ?? []).map((o) => ({
       courierId: num(o.courier_id),
@@ -182,14 +188,22 @@ export class BoxdAdapter implements CourierAdapter {
     return options.length > 0;
   }
 
-  /** Preferred-courier list first (in order), else cheapest total_charges. */
-  selectCourier(options: RateOption[]): RateOption | null {
-    if (options.length === 0) return null;
-    for (const kw of this.preferredCouriers) {
-      const match = options.find(o => o.courierKeyword === kw);
-      if (match) return match;
-    }
-    return [...options].sort((a, b) => a.totalCharges - b.totalCharges)[0];
+  /** Order to try couriers in: preferred list first (in order), then cheapest. */
+  rankCouriers(options: RateOption[]): RateOption[] {
+    const rank = (o: RateOption) => {
+      const i = this.preferredCouriers.indexOf(o.courierKeyword);
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    return [...options].sort((a, b) => rank(a) - rank(b) || a.totalCharges - b.totalCharges);
+  }
+
+  async getDispatchQuote(order: IOrder): Promise<DispatchQuote> {
+    const options = await this.getRate(this.rateInputFromOrder(order));
+    return {
+      serviceable: options.length > 0,
+      reason: options.length > 0 ? null : 'No courier available on this route',
+      couriers: options.sort((a, b) => a.totalCharges - b.totalCharges),
+    };
   }
 
   private rateInputFromOrder(order: IOrder): RateInput {
@@ -200,11 +214,12 @@ export class BoxdAdapter implements CourierAdapter {
       deliveryPincode: order.recipient.address.pincode,
       lengthCm: num(d?.length), widthCm: num(d?.width), heightCm: num(d?.height),
       weightGrams: order.package.weightGrams,
+      codAmount: order.codAmount,
     };
   }
 
   // ── Create shipment (B2C only; warehouse → create → rate → ship) ────────────
-  async createShipment(order: IOrder): Promise<CreateShipmentResult> {
+  async createShipment(order: IOrder, opts: CreateShipmentOptions = {}): Promise<CreateShipmentResult> {
     if (order.orderType !== 'b2c') {
       throw new CourierError('Boxd is B2C only — cannot dispatch this order', { code: 'BOXD_NOT_B2C' });
     }
@@ -226,27 +241,39 @@ export class BoxdAdapter implements CourierAdapter {
       }
     }
 
-    // 3. Rate → pick courier
+    // 3. Rate → candidate couriers. An explicit choice is never substituted.
     const options = await this.getRate(this.rateInputFromOrder(order));
-    const chosen = this.selectCourier(options);
-    if (!chosen) throw new CourierError('No courier options returned (route not serviceable by Boxd)', { code: 'BOXD_NOT_SERVICEABLE', httpStatus: 400 });
-
-    // 4. Ship (assigns AWB). Retry once with next-best courier on 400.
-    const tryShip = async (courierId: number) =>
-      this.client.post<{ shipment_id: number | string; awb_number: string; courier_name: string; courier_keyword: string; route_code: string; freight_charges: number; cod_charges: number; total_charges: number }>(
-        '/seller/v1/order/ship/', { order_id: partnerOrderId, courier_id: courierId },
+    const candidates = opts.courierId != null
+      ? options.filter(o => o.courierId === opts.courierId)
+      : this.rankCouriers(options).slice(0, MAX_SHIP_ATTEMPTS);
+    if (candidates.length === 0) {
+      throw new CourierError(
+        opts.courierId != null ? 'The selected courier is no longer available on this route' : 'No courier options returned (route not serviceable by Boxd)',
+        { code: 'BOXD_NOT_SERVICEABLE', httpStatus: 400 },
       );
+    }
 
-    let shipped;
-    try {
-      shipped = await tryShip(chosen.courierId);
-    } catch (err) {
-      const next = options.filter(o => o.courierId !== chosen.courierId).sort((a, b) => a.totalCharges - b.totalCharges)[0];
-      if (next && err instanceof CourierError && err.httpStatus === 400) {
-        shipped = await tryShip(next.courierId);
-      } else {
-        throw err;
+    // 4. Ship (assigns AWB). Only a 400 (courier rejected the order) moves on to
+    // the next courier; a timeout/5xx may have booked it, so that must surface.
+    type ShipResponse = { shipment_id: number | string; awb_number: string; courier_name: string; courier_keyword: string; route_code: string; freight_charges: number; cod_charges: number; total_charges: number };
+    let shipped: ShipResponse | null = null;
+    let chosen = candidates[0];
+    let lastError: CourierError | null = null;
+    for (const candidate of candidates) {
+      try {
+        shipped = await this.client.post<ShipResponse>('/seller/v1/order/ship/', { order_id: partnerOrderId, courier_id: candidate.courierId });
+        chosen = candidate;
+        break;
+      } catch (err) {
+        if (!(err instanceof CourierError) || err.httpStatus !== 400) throw err;
+        // Every courier draws on the same wallet, so trying the rest can't help.
+        if (/wallet|insufficient (balance|funds)/i.test(err.message)) throw err;
+        lastError = err;
       }
+    }
+    if (!shipped) {
+      if (candidates.length === 1) throw lastError;
+      throw new CourierError(`None of ${candidates.length} couriers accepted the order. Last reason: ${lastError?.message}`, { code: 'BOXD_ALL_REJECTED', httpStatus: 400, raw: lastError?.raw });
     }
 
     return {
@@ -299,8 +326,9 @@ export class BoxdAdapter implements CourierAdapter {
 
   // ── Cancel ──────────────────────────────────────────────────────────────────
   async cancel(order: IOrder): Promise<void> {
-    if (!order.partnerOrderId) return;           // never created on Boxd — caller cancels locally
-    if (!order.awb) return;                       // created but not shipped — caller cancels locally
+    if (!order.awb) return;                       // never shipped — Boxd has no API to cancel that
+    // Returning quietly here would report a live shipment as cancelled.
+    if (!order.partnerOrderId) throw new CourierError('Boxd order id is missing, so the shipment cannot be cancelled from here', { code: 'BOXD_NO_ORDER', httpStatus: 400 });
     const res = await this.client.post<{ detail?: string }>('/seller/v1/order/cancel-shipment/', {
       order_id: Number(order.partnerOrderId) || order.partnerOrderId, awb_number: order.awb,
     });
