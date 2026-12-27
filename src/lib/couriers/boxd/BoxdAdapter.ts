@@ -268,6 +268,14 @@ export class BoxdAdapter implements CourierAdapter {
         if (!(err instanceof CourierError) || err.httpStatus !== 400) throw err;
         // Every courier draws on the same wallet, so trying the rest can't help.
         if (/wallet|insufficient (balance|funds)/i.test(err.message)) throw err;
+        // Boxd also uses 400 for "couldn't confirm this booking, check the order status
+        // before trying again". It may be booked, so another courier could book it twice.
+        if (/(couldn.?t|could not|unable to) confirm|check the order status/i.test(err.message)) {
+          throw new CourierError(
+            `Could not confirm the booking with ${candidate.courierName}, so it may already be booked. Check this order in the Boxd dashboard before sending it again.`,
+            { code: 'BOXD_UNCONFIRMED', httpStatus: 400, raw: err.raw },
+          );
+        }
         lastError = err;
       }
     }

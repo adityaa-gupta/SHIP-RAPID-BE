@@ -7,6 +7,9 @@ const ORDER_STATUS_VALUES         = Object.values(ORDER_STATUS) as [string, ...s
 const INTERNATIONAL_SUBTYPE_VALUES = Object.values(INTERNATIONAL_SUBTYPES) as [string, ...string[]];
 const DOCUMENT_TYPE_VALUES         = Object.values(DOCUMENT_TYPES) as [string, ...string[]];
 
+// Helper: treat a blank form field or Excel cell as absent before optional checks
+const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
+
 const addressSchema = z.object({
   line1:   z.string().min(1, 'Address is required').trim(),
   line2:   z.string().optional(),
@@ -18,8 +21,8 @@ const addressSchema = z.object({
 
 const pickupSchema = z.object({
   companyName: z.string().trim().optional(),
-  phone:       z.string().regex(/^\d{10}$/, 'Pickup phone must be 10 digits').optional(),
-  email:       z.string().email('Invalid pickup email').optional(),
+  phone:       z.preprocess(emptyToUndefined, z.string().regex(/^\d{10}$/, 'Pickup phone must be 10 digits').optional()),
+  email:       z.preprocess(emptyToUndefined, z.string().trim().email('Invalid pickup email').optional()),
   line1:       z.string().min(1, 'Pickup address is required').trim(),
   line2:       z.string().optional(),
   city:        z.string().min(1, 'Pickup city is required').trim(),
@@ -82,9 +85,6 @@ export const createOrderSchema = z.object({
 export const adminCreateOrderSchema = createOrderSchema.extend({
   endClientId: z.string().min(1, 'Client is required'),
 });
-
-// Helper: treat empty string from Excel as absent (undefined) before optional checks
-const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
 
 // Flat row schema used for Excel/CSV bulk upload parsing
 export const bulkOrderRowSchema = z.object({
