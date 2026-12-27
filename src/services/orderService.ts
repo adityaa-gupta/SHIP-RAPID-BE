@@ -132,7 +132,14 @@ function maskAadhaar(aadhaar: string): string {
   return `XXXX XXXX ${aadhaar.slice(-4)}`;
 }
 
-const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean } = {}) => ({
+// What the courier charges us, and dispatch problems. Never send these to end-clients.
+const adminOnlyFields = (order: IOrder) => ({
+  partnerCharges:      order.partnerCharges ?? null,
+  dispatchError:       order.dispatchError ?? null,
+  leftoverBoxdOrderId: order.leftoverBoxdOrderId ?? null,
+});
+
+const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean; forAdmin?: boolean } = {}) => ({
   id:            String(order._id),
   orderNumber:   order.orderNumber,
   orderType:     order.orderType,
@@ -176,9 +183,7 @@ const toPublicOrder = (order: IOrder, opts: { unmaskAadhaar?: boolean } = {}) =>
   partnerCourierName:    order.partnerCourierName ?? null,
   partnerCourierKeyword: order.partnerCourierKeyword ?? null,
   routeCode:             order.routeCode ?? null,
-  partnerCharges:        order.partnerCharges ?? null,
-  dispatchError:         order.dispatchError ?? null,
-  leftoverBoxdOrderId:   order.leftoverBoxdOrderId ?? null,
+  ...(opts.forAdmin ? adminOnlyFields(order) : {}),
 
   // International fields — null for domestic orders
   internationalSubtype: order.internationalSubtype ?? null,
@@ -451,7 +456,7 @@ class OrderService {
 
     return {
       data: orders.map((o) => ({
-        ...toPublicOrder(o),
+        ...toPublicOrder(o, { forAdmin: true }),
         client: o.endClientId as unknown as { name: string; email: string },
       })),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -585,7 +590,7 @@ class OrderService {
       { populateChangedBy: opts.populateChangedBy },
     );
 
-    return { order: toPublicOrder(order, { unmaskAadhaar: opts.unmaskAadhaar }), tracking };
+    return { order: toPublicOrder(order, { unmaskAadhaar: opts.unmaskAadhaar, forAdmin: !opts.endClientId }), tracking };
   }
 
   /**
@@ -735,7 +740,7 @@ class OrderService {
       });
     }
 
-    return { order: toPublicOrder(order), tracking };
+    return { order: toPublicOrder(order, { forAdmin: true }), tracking };
   }
 
   // ── International booking ─────────────────────────────────────────────────
