@@ -35,16 +35,29 @@ export interface RateInput {
   widthCm: number;
   heightCm: number;
   weightGrams: number;
+  codAmount?: number;         // required by Boxd's rate API when paymentMode = cod
+}
+
+// What a partner can offer for one specific order (admin "Send to partner" screen).
+export interface DispatchQuote {
+  serviceable: boolean;
+  reason: string | null;      // why not serviceable
+  couriers: RateOption[];     // selectable couriers, cheapest first; empty = partner has no choice/rates
+}
+
+export interface CreateShipmentOptions {
+  courierId?: number | null;  // ship with exactly this courier; omit = adapter picks
 }
 
 // One mapped tracking event from a courier's history.
 export interface TrackingEvent {
   partnerEventId: string;     // courier's history-entry id (dedupe key)
-  mappedStatus: OrderStatus;  // mapped into our enum
+  mappedStatus: OrderStatus | null;  // mapped into our enum; null = unknown code, history only
   rawStatus: string;          // courier's raw status text
   description?: string;
   location?: string;
   datetime?: string;
+  occurredAt?: Date;          // set only when the courier's timezone is known
 }
 
 export interface TrackingResult {
@@ -87,7 +100,8 @@ export interface NdrActionInput {
 export interface CourierAdapter {
   readonly code: string;
 
-  createShipment(order: IOrder): Promise<CreateShipmentResult>;
+  createShipment(order: IOrder, opts?: CreateShipmentOptions): Promise<CreateShipmentResult>;
+  getDispatchQuote(order: IOrder): Promise<DispatchQuote>;   // read-only
   track(awb: string): Promise<TrackingResult>;
   getRate(input: RateInput): Promise<RateOption[]>;
   checkServiceability(input: RateInput): Promise<boolean>;

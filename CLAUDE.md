@@ -352,6 +352,9 @@ Singleton with two methods. Should be called ONLY from `orderService` (never fro
 | GET    | `/admin/orders/serviceable-pincodes` | `getServiceablePincodes` | admin |
 | GET    | `/admin/orders/export` | `adminExportOrders` | admin |
 | GET    | `/admin/orders/:id` | `adminGetOrder` | admin — returns `{ order, tracking }` with populated `changedBy` |
+| GET    | `/admin/orders/:id/dispatch-options` | `adminGetDispatchOptions` | admin — partners for this order with live rates |
+| POST   | `/admin/orders/:id/dispatch` | `adminDispatchOrder` | admin — body `{ partnerId, courierId? }`; books a real shipment |
+| POST   | `/admin/orders/:id/refresh-tracking` | `adminRefreshTracking` | admin — pulls new courier events; returns `{ newEvents, statusChanged }` |
 | PATCH  | `/admin/orders/:id/status` | `adminUpdateOrderStatus` | admin — body `{ status, note }` |
 
 **Route ordering matters:** `track/:orderNumber` is registered BEFORE `/:id` so Express doesn't capture `track/SHL-00001` as an order id.

@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { Request, Response } from 'express';
 import orderService from '../services/orderService';
 import dispatchService from '../services/dispatchService';
+import trackingSyncService from '../services/trackingSyncService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
 import { signFileFields, getSignedFileUrl } from "../lib/storage";
 import {
@@ -11,12 +12,13 @@ import {
   bulkStatusRowSchema,
   estimateRateSchema,
   updateOrderStatusSchema,
+  dispatchOrderSchema,
   internationalOrderSchema,
   adminInternationalOrderSchema,
   uploadDocumentSchema,
   mapBulkInternationalRow,
 } from '../validators/orderValidator';
-import { TRACKING_SOURCE, OrderStatus } from '../constants/order';
+import { ORDER_STATUS, TRACKING_SOURCE, OrderStatus } from '../constants/order';
 import { DocumentType } from '../constants/internationalShipment';
 import { AppError } from '../lib/AppError';
 
@@ -350,6 +352,12 @@ export const adminUpdateOrderStatus = async (req: Request, res: Response): Promi
     return;
   }
   try {
+    // Cancelling must also reach the courier, so it has its own path.
+    if (parsed.data.status === ORDER_STATUS.CANCELLED) {
+      const { note, skipCourier } = parsed.data;
+      successResponse(res, await dispatchService.cancelOrder(req.params.id as string, req.user!.id, { note, skipCourier }));
+      return;
+    }
     const result = await orderService.updateOrderStatus(
       req.params.id as string,
       parsed.data.status as OrderStatus,
@@ -366,12 +374,29 @@ export const adminUpdateOrderStatus = async (req: Request, res: Response): Promi
 };
 
 // ── Courier dispatch (M3) ──────────────────────────────────────────────────
-export const adminDispatchOrder = async (req: Request, res: Response): Promise<void> => {
+export const adminGetDispatchOptions = async (req: Request, res: Response): Promise<void> => {
   try {
-    await dispatchService.dispatchNow(req.params.id as string);
+    successResponse(res, { partners: await dispatchService.getDispatchOptions(req.params.id as string) });
+  } catch (error) { handleError(res, error, 'adminGetDispatchOptions'); }
+};
+
+export const adminDispatchOrder = async (req: Request, res: Response): Promise<void> => {
+  const parsed = dispatchOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    errorResponse(res, 'VALIDATION_FAILED', 'Select a delivery partner', parsed.error.format(), 400);
+    return;
+  }
+  try {
+    await dispatchService.dispatchNow(req.params.id as string, req.user!.id, parsed.data);
     const { order } = await orderService.getOrderById(req.params.id as string, { populateChangedBy: true });
     successResponse(res, { order: await signFileFields(order) });
   } catch (error) { handleError(res, error, 'adminDispatchOrder'); }
+};
+
+export const adminRefreshTracking = async (req: Request, res: Response): Promise<void> => {
+  try {
+    successResponse(res, await trackingSyncService.refreshOrder(req.params.id as string, req.user!.id));
+  } catch (error) { handleError(res, error, 'adminRefreshTracking'); }
 };
 
 export const adminGetOrderLabel = async (req: Request, res: Response): Promise<void> => {
@@ -431,7 +456,9 @@ export const adminBulkUpdateOrderStatus = async (req: Request, res: Response): P
   });
 
   try {
-    const bulkResult = await orderService.bulkUpdateOrderStatus(req.user!.id, validRows);
+    const bulkResult = await orderService.bulkUpdateOrderStatus(
+      req.user!.id, validRows, (id, note) => dispatchService.cancelOrder(id, req.user!.id, { note }),
+    );
     successResponse(res, {
       successCount: bulkResult.successCount,
       skippedCount: bulkResult.skippedCount,

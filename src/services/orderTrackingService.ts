@@ -21,6 +21,7 @@ interface RecordEventInput {
   partnerEventId?: string | null;
   changedBy?:      mongoose.Types.ObjectId | null;
   note?:           string | null;
+  occurredAt?:     Date;   // courier's event time; defaults to now
 }
 
 interface ListOptions {
@@ -59,6 +60,7 @@ class OrderTrackingService {
       partnerEventId: input.partnerEventId ?? null,
       changedBy:      input.changedBy     ?? null,
       note:           input.note          ?? null,
+      ...(input.occurredAt ? { createdAt: input.occurredAt } : {}),
     });
   }
 

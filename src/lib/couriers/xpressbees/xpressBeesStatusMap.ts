@@ -1,58 +1,55 @@
 import { ORDER_STATUS, OrderStatus } from '../../../constants/order';
 
-// XpressBees raw status → Ship-Rapid 16-value operational enum.
-// Raw status is always preserved in order_trackings.partnerStatus.
-// XpressBees uses short code + description; we match on the short code (lowercase).
-
+// XpressBees status code → Ship-Rapid 16-value operational enum.
+// The raw code is always preserved in order_trackings.partnerStatus.
+//
+// Only DRC, OFP and PND have been seen in live replies so far. The other codes are
+// unconfirmed, so an unlisted code falls back to its description, and if that is
+// unclear too the order's status is left alone (the event still shows in the timeline).
 const MAP: Record<string, OrderStatus> = {
-  // Pickup / manifested
-  pkt:  ORDER_STATUS.ORDER_SHIPPED,         // Picked Up
+  // Before pickup
+  drc:  ORDER_STATUS.MANIFEST_GENERATED,    // Data Received
   ofp:  ORDER_STATUS.MANIFEST_GENERATED,    // Out for Pickup
+  pnd:  ORDER_STATUS.MANIFEST_GENERATED,    // Pickup Not Done
   psc:  ORDER_STATUS.MANIFEST_GENERATED,    // Pickup Scheduled
-  ppc:  ORDER_STATUS.ORDER_PACKED,          // Pickup Pending Confirmation
-  mfg:  ORDER_STATUS.MANIFEST_GENERATED,    // Manifested
-  mfd:  ORDER_STATUS.MANIFEST_GENERATED,    // Manifested
-  manifest: ORDER_STATUS.MANIFEST_GENERATED,
+
+  // Picked up
+  pud:  ORDER_STATUS.ORDER_SHIPPED,
+  pkd:  ORDER_STATUS.ORDER_SHIPPED,
 
   // In transit
-  it:   ORDER_STATUS.AWB_ACTIVATED,         // In Transit
-  mis:  ORDER_STATUS.AWB_ACTIVATED,         // Misrouted
-  rit:  ORDER_STATUS.AWB_ACTIVATED,         // Re-routed in Transit
+  it:   ORDER_STATUS.AWB_ACTIVATED,
+  rad:  ORDER_STATUS.AWB_ACTIVATED,         // Reached at Destination
 
-  // Out for delivery
+  // Delivery
   ofd:  ORDER_STATUS.DELIVERY_ATTEMPTED,    // Out for Delivery
-
-  // Delivered
-  dl:   ORDER_STATUS.DELIVERED,             // Delivered
-  dlv:  ORDER_STATUS.DELIVERED,
-
-  // Non-delivery / failure
-  ndr:  ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED,
-  uab:  ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED, // Undelivered, Attempting Back
-  hld:  ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED, // On Hold
-  exc:  ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED, // Exception
+  dlvd: ORDER_STATUS.DELIVERED,
+  ud:   ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED, // Undelivered
   lost: ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED,
-  dam:  ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED, // Damaged
 
-  // RTO flow
-  rto:  ORDER_STATUS.RTO_IN_TRANSIT,
-  rit_rto: ORDER_STATUS.RTO_IN_TRANSIT,
-  rto_it:  ORDER_STATUS.RTO_IN_TRANSIT,
-  ofd_rto: ORDER_STATUS.RTO_IN_TRANSIT,
-  rtd:  ORDER_STATUS.RETURNED_TO_ORIGIN,    // Returned to Origin/Depot
-  rdd:  ORDER_STATUS.RETURNED_TO_ORIGIN,
-
-  // Cancelled
-  cnl:  ORDER_STATUS.CANCELLED,
-  cncl: ORDER_STATUS.CANCELLED,
+  // Return to origin
+  rton:      ORDER_STATUS.RTO_IN_TRANSIT,   // RTO Notified
+  rto:       ORDER_STATUS.RTO_IN_TRANSIT,
+  'rto-it':  ORDER_STATUS.RTO_IN_TRANSIT,
+  rao:       ORDER_STATUS.RTO_IN_TRANSIT,   // Reached at Origin
+  'rto-ofd': ORDER_STATUS.RTO_IN_TRANSIT,
+  rtu:       ORDER_STATUS.RTO_IN_TRANSIT,   // RTO Undelivered
+  rtd:       ORDER_STATUS.RETURNED_TO_ORIGIN,
 };
 
-const TERMINAL = new Set(['dl', 'dlv', 'rtd', 'rdd', 'cnl', 'cncl', 'lost']);
+// Order matters: return and "not/un-" wording must win over the plain words inside it.
+const BY_DESCRIPTION: Array<[RegExp, OrderStatus]> = [
+  [/^(rto|return)(?!.*\bnot\b).*\bdelivered\b/i,           ORDER_STATUS.RETURNED_TO_ORIGIN],
+  [/\brto\b|return to origin/i,              ORDER_STATUS.RTO_IN_TRANSIT],
+  [/undelivered|not delivered/i,              ORDER_STATUS.FAILED_DELIVERY_ATTEMPTED],
+  [/^(shipment )?delivered$/i,                ORDER_STATUS.DELIVERED],
+  [/^out for delivery$/i,                     ORDER_STATUS.DELIVERY_ATTEMPTED],
+  [/^(shipment )?in[ -]?transit$/i,           ORDER_STATUS.AWB_ACTIVATED],
+  [/^(shipment )?picked( up)?$|^pickup done$/i, ORDER_STATUS.ORDER_SHIPPED],
+];
 
-export function mapXbStatus(raw: string): OrderStatus {
-  return MAP[String(raw).trim().toLowerCase()] ?? ORDER_STATUS.AWB_ACTIVATED;
-}
-
-export function isXbTerminal(raw: string): boolean {
-  return TERMINAL.has(String(raw).trim().toLowerCase());
+export function mapXbStatus(code: string, description = ''): OrderStatus | null {
+  return MAP[code.trim().toLowerCase()]
+    ?? BY_DESCRIPTION.find(([re]) => re.test(description.trim()))?.[1]
+    ?? null;
 }

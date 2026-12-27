@@ -41,7 +41,7 @@ async function xbPost(url: string, headers: Record<string, string>, body: unknow
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   const started = Date.now();
-  let res: Response;
+  let res: Response | undefined;
   try {
     res = await fetch(url, {
       method: 'POST',
@@ -56,7 +56,7 @@ async function xbPost(url: string, headers: Record<string, string>, body: unknow
     throw new CourierError(msg, { code: 'XB_NETWORK', retryable: true });
   } finally {
     clearTimeout(timer);
-    console.log(`[xb] POST ${url.replace(/https?:\/\/[^/]+/, '')} → ${(res! as Response).status} (${Date.now() - started}ms)`);
+    console.log(`[xb] POST ${url.replace(/https?:\/\/[^/]+/, '')} → ${res?.status ?? 'ERR'} (${Date.now() - started}ms)`);
   }
   const text = await res.text();
   let json: Record<string, unknown>;

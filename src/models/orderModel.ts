@@ -111,6 +111,8 @@ export interface IOrder extends Document {
   boxdWarehouseId: number | null;
   labelUrl: string | null;              // OUR Supabase URL (not the courier's expiring one)
   dispatchError: string | null;         // last dispatch error; cleared on success
+  dispatchingAt: Date | null;           // set while a dispatch/cancel is in flight (prevents double booking)
+  leftoverBoxdOrderId: string | null;   // unshipped copy still on Boxd; no API to cancel it, an admin must
 
   qcRequired: boolean;
   placedByAdmin: boolean;
@@ -244,6 +246,8 @@ const orderSchema = new Schema<IOrder>(
     boxdWarehouseId:       { type: Number, default: null },
     labelUrl:              { type: String, default: null },
     dispatchError:         { type: String, default: null },
+    leftoverBoxdOrderId:   { type: String, default: null },
+    dispatchingAt:         { type: Date, default: null },
 
     qcRequired:    { type: Boolean, default: false },
     placedByAdmin: { type: Boolean, default: false },
