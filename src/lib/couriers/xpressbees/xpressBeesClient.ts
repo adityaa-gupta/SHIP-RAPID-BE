@@ -37,11 +37,17 @@ function jwtExpiryMs(token: string): number | null {
   } catch { return null; }
 }
 
+function nonJsonMessage(status: number): string {
+  if (status === 403) return 'Request blocked (error 403). XpressBees may need to allow our server\'s IP address.';
+  if (status >= 500) return `Their service is not responding properly (error ${status}). Check with them before trying again.`;
+  return `Unexpected reply (code ${status}). Contact XpressBees if it keeps happening.`;
+}
+
 async function xbPost(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   const started = Date.now();
-  let res: Response;
+  let res: Response | undefined;
   try {
     res = await fetch(url, {
       method: 'POST',
@@ -56,12 +62,14 @@ async function xbPost(url: string, headers: Record<string, string>, body: unknow
     throw new CourierError(msg, { code: 'XB_NETWORK', retryable: true });
   } finally {
     clearTimeout(timer);
-    console.log(`[xb] POST ${url.replace(/https?:\/\/[^/]+/, '')} → ${(res! as Response).status} (${Date.now() - started}ms)`);
+    console.log(`[xb] POST ${url.replace(/https?:\/\/[^/]+/, '')} → ${res?.status ?? 'ERR'} (${Date.now() - started}ms)`);
   }
   const text = await res.text();
   let json: Record<string, unknown>;
   try { json = JSON.parse(text); } catch {
-    throw new CourierError(`HTTP ${res.status}, non-JSON: ${text.slice(0, 200)}`, { code: `XB_HTTP_${res.status}`, httpStatus: res.status });
+    // Usually an HTML error page. Keep it in the log; admins see a plain sentence.
+    console.error(`[xb] HTTP ${res.status}, non-JSON: ${text.slice(0, 200)}`);
+    throw new CourierError(nonJsonMessage(res.status), { code: `XB_HTTP_${res.status}`, httpStatus: res.status, raw: text.slice(0, 500) });
   }
   return json;
 }

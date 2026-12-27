@@ -46,7 +46,7 @@ src/
 │   ├── csvHelper.ts         # toCsv() — formats order list as CSV
 │   ├── emailTemplates.ts    # HTML email template functions (invite, reset-password)
 │   ├── freightCalculator.ts # calculateFreight(input, rateCard) → FreightBreakdown
-│   ├── mailer.ts            # sendMail() via Google SMTP / Nodemailer
+│   ├── mailer.ts            # sendMail() via Amazon SES
 │   ├── pincodeZone.ts       # B2B pincode → zone lookup (3-digit then 2-digit prefix)
 │   ├── QueryBuilder.ts      # Fluent pagination/filtering/sorting for Mongoose
 │   └── storage.ts           # Supabase Storage client (KYC doc uploads)
@@ -352,6 +352,9 @@ Singleton with two methods. Should be called ONLY from `orderService` (never fro
 | GET    | `/admin/orders/serviceable-pincodes` | `getServiceablePincodes` | admin |
 | GET    | `/admin/orders/export` | `adminExportOrders` | admin |
 | GET    | `/admin/orders/:id` | `adminGetOrder` | admin — returns `{ order, tracking }` with populated `changedBy` |
+| GET    | `/admin/orders/:id/dispatch-options` | `adminGetDispatchOptions` | admin — partners for this order with live rates |
+| POST   | `/admin/orders/:id/dispatch` | `adminDispatchOrder` | admin — body `{ partnerId, courierId? }`; books a real shipment |
+| POST   | `/admin/orders/:id/refresh-tracking` | `adminRefreshTracking` | admin — pulls new courier events; returns `{ newEvents, statusChanged }` |
 | PATCH  | `/admin/orders/:id/status` | `adminUpdateOrderStatus` | admin — body `{ status, note }` |
 
 **Route ordering matters:** `track/:orderNumber` is registered BEFORE `/:id` so Express doesn't capture `track/SHL-00001` as an order id.
@@ -392,8 +395,8 @@ JWT_ACCESS_EXPIRES_IN             # e.g. 15m
 JWT_REFRESH_EXPIRES_IN            # e.g. 7d
 BCRYPT_ROUNDS                     # 10
 PARTNER_CREDENTIAL_ENCRYPTION_KEY # 32-byte base64
-GOOGLE_SMTP_USER                  # Gmail address
-GOOGLE_SMTP_PASS                  # App password (not account password)
+SES_REGION                        # default ap-southeast-2
+SES_FROM                          # sender; must be a verified SES identity
 SUPABASE_URL
 SUPABASE_SERVICE_ROLE_KEY
 FRONTEND_URL                      # used in email links
@@ -428,7 +431,7 @@ Other seeders/migrations: `npm run seed:intl-all` (UPS/FedEx/GPX international t
 | Model | `auditLogModel.ts` | Admin action audit trail |
 | Lib | `freightCalculator.ts` | B2B (zone matrix, per-kg) + B2C (weight slabs) freight |
 | Lib | `pincodeZone.ts` | Pincode → B2B zone lookup (prefix map) |
-| Lib | `mailer.ts` | Google SMTP email sender |
+| Lib | `mailer.ts` | Amazon SES email sender |
 | Lib | `emailTemplates.ts` | HTML templates for invite + reset-password |
 | Lib | `storage.ts` | Supabase Storage upload client |
 | Lib | `csvHelper.ts` | Order list → CSV export |
