@@ -1,6 +1,6 @@
 import multer from 'multer';
 import { Router, Request, Response, NextFunction } from 'express';
-import { requireAuth, requireRole } from '../middlewares/authMiddleware';
+import { requireAuth, requireRole, requireAdminPanel, requirePermission } from '../middlewares/authMiddleware';
 import { errorResponse } from '../helpers/responseHelper';
 import { ROLES } from '../constants/roles';
 import {
@@ -99,23 +99,23 @@ orderRouter.get('/:id', getMyOrder);
 
 // Admin routes
 export const adminOrderRouter = Router();
-adminOrderRouter.use(requireAuth, requireRole(ROLES.ADMIN));
-adminOrderRouter.post('/estimate-rate', estimateRate);
-adminOrderRouter.get('/export', adminExportOrders);
-adminOrderRouter.get('/serviceable-pincodes', getServiceablePincodes);
-adminOrderRouter.get('/', adminListOrders);
-adminOrderRouter.post('/international/bulk', singleFile(upload), adminBulkCreateInternationalOrders);
-adminOrderRouter.post('/international', adminCreateInternationalOrder);
-adminOrderRouter.post('/', adminCreateOrder);
-adminOrderRouter.post('/bulk', singleFile(upload), adminBulkCreateOrders);
-adminOrderRouter.post('/bulk-status', singleFile(upload), adminBulkUpdateOrderStatus);
-adminOrderRouter.post('/:id/documents', singleFile(documentUpload), adminUploadInternationalDocument);
-adminOrderRouter.delete('/:id/documents/:type', adminRemoveInternationalDocument);
-adminOrderRouter.post('/:id/submit', adminSubmitInternationalOrder);
-adminOrderRouter.get('/:id', adminGetOrder);
-adminOrderRouter.patch('/:id/status', adminUpdateOrderStatus);
-adminOrderRouter.get('/:id/dispatch-options', adminGetDispatchOptions);  // partners + live rates
-adminOrderRouter.post('/:id/dispatch', adminDispatchOrder);   // send to the chosen partner
-adminOrderRouter.post('/:id/refresh-tracking', adminRefreshTracking);  // pull latest courier events
-adminOrderRouter.post('/:id/label', adminGetOrderLabel);      // fetch + store label PDF
-adminOrderRouter.post('/:id/cancel', adminCancelOrder);       // cancel shipment
+adminOrderRouter.use(requireAuth, requireAdminPanel);
+adminOrderRouter.post('/estimate-rate', requirePermission('orders.create'), estimateRate);
+adminOrderRouter.get('/export', requirePermission('orders.export'), adminExportOrders);
+adminOrderRouter.get('/serviceable-pincodes', requirePermission('orders.create'), getServiceablePincodes);
+adminOrderRouter.get('/', requirePermission('orders.view'), adminListOrders);
+adminOrderRouter.post('/international/bulk', requirePermission('orders.create'), singleFile(upload), adminBulkCreateInternationalOrders);
+adminOrderRouter.post('/international', requirePermission('orders.create'), adminCreateInternationalOrder);
+adminOrderRouter.post('/', requirePermission('orders.create'), adminCreateOrder);
+adminOrderRouter.post('/bulk', requirePermission('orders.create'), singleFile(upload), adminBulkCreateOrders);
+adminOrderRouter.post('/bulk-status', requirePermission('orders.update_status'), singleFile(upload), adminBulkUpdateOrderStatus);
+adminOrderRouter.post('/:id/documents', requirePermission('orders.create'), singleFile(documentUpload), adminUploadInternationalDocument);
+adminOrderRouter.delete('/:id/documents/:type', requirePermission('orders.create'), adminRemoveInternationalDocument);
+adminOrderRouter.post('/:id/submit', requirePermission('orders.create'), adminSubmitInternationalOrder);
+adminOrderRouter.get('/:id', requirePermission('orders.view'), adminGetOrder);
+adminOrderRouter.patch('/:id/status', requirePermission('orders.update_status', 'orders.cancel'), adminUpdateOrderStatus);
+adminOrderRouter.get('/:id/dispatch-options', requirePermission('orders.dispatch'), adminGetDispatchOptions);  // partners + live rates
+adminOrderRouter.post('/:id/dispatch', requirePermission('orders.dispatch'), adminDispatchOrder);   // send to the chosen partner
+adminOrderRouter.post('/:id/refresh-tracking', requirePermission('orders.view'), adminRefreshTracking);  // pull latest courier events
+adminOrderRouter.post('/:id/label', requirePermission('orders.view'), adminGetOrderLabel);      // fetch + store label PDF
+adminOrderRouter.post('/:id/cancel', requirePermission('orders.cancel'), adminCancelOrder);       // cancel shipment

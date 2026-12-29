@@ -12,8 +12,14 @@ import {
 } from '../validators/authValidator';
 import { AUTH_CONSTANTS } from '../constants/auth';
 import { AppError } from '../lib/AppError';
-import { User } from '../models/userModel';
+import { User, type IUser } from '../models/userModel';
 import { generateTokens, TokenPayload } from '../helpers/authHelper';
+import { getAccess } from '../services/accessService';
+
+const PROFILE_FIELDS = '-passwordHash -__v -deletedAt -passwordResetToken -passwordResetExpiry -inviteToken -inviteTokenExpiry';
+
+// Same shape as login, so the FE can refresh its stored user from either endpoint.
+const toProfile = async (user: IUser) => ({ ...user.toObject(), id: String(user._id), ...(await getAccess(user)) });
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
@@ -98,12 +104,12 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
 
 export const me = async (req: Request, res: Response): Promise<void> => {
   try {
-    const user = await User.findById(req.user!.id).select('-passwordHash -__v -deletedAt');
+    const user = await User.findById(req.user!.id).select(PROFILE_FIELDS);
     if (!user) {
       errorResponse(res, 'NOT_FOUND', 'User not found', null, 404);
       return;
     }
-    successResponse(res, { user });
+    successResponse(res, { user: await toProfile(user) });
   } catch (error) {
     handleError(res, error, 'me');
   }
@@ -166,13 +172,13 @@ export const updateMe = async (req: Request, res: Response): Promise<void> => {
       req.user!.id,
       { $set: parsed.data },
       { new: true, runValidators: true },
-    ).select('-passwordHash -__v -deletedAt');
+    ).select(PROFILE_FIELDS);
 
     if (!user) {
       errorResponse(res, 'NOT_FOUND', 'User not found', null, 404);
       return;
     }
-    successResponse(res, { user });
+    successResponse(res, { user: await toProfile(user) });
   } catch (error) {
     handleError(res, error, 'updateMe');
   }

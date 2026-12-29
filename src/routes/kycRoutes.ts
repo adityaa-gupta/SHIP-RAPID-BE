@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { requireAuth, requireRole } from "../middlewares/authMiddleware";
+import { requireAuth, requireRole, requireAdminPanel, requirePermission } from "../middlewares/authMiddleware";
 import { kycUploadMiddleware } from "../middlewares/uploadMiddleware";
 import { ROLES } from "../constants/roles";
 import {
@@ -32,9 +32,9 @@ router.post(
 router.get("/me", requireAuth, requireRole(ROLES.END_CLIENT), getMyKyc);
 
 // Admin routes
-router.get("/", requireAuth, requireRole(ROLES.ADMIN), listKyc);
-router.get("/by-client/:clientId", requireAuth, requireRole(ROLES.ADMIN), getKycByClientId);
-router.get("/:id", requireAuth, requireRole(ROLES.ADMIN), getKycById);
-router.patch("/:id/review", requireAuth, requireRole(ROLES.ADMIN), reviewKyc);
+router.get("/", requireAuth, requireAdminPanel, requirePermission("kyc.view"), listKyc);
+router.get("/by-client/:clientId", requireAuth, requireAdminPanel, requirePermission("kyc.view"), getKycByClientId);
+router.get("/:id", requireAuth, requireAdminPanel, requirePermission("kyc.view"), getKycById);
+router.patch("/:id/review", requireAuth, requireAdminPanel, requirePermission("kyc.review"), reviewKyc);
 
 export default router;

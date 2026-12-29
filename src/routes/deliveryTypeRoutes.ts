@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middlewares/authMiddleware';
-import { ROLES } from '../constants/roles';
+import { requireAuth, requireAdminPanel, requirePermission } from '../middlewares/authMiddleware';
 import {
   listDeliveryTypes,
   getDeliveryType,
@@ -12,16 +11,16 @@ import {
 } from '../controllers/deliveryTypeController';
 
 const router = Router();
-router.use(requireAuth, requireRole(ROLES.ADMIN));
+router.use(requireAuth, requireAdminPanel);
 
-router.get('/',              listDeliveryTypes);
-router.get('/:key',          getDeliveryType);
-router.patch('/:key',        updateDeliveryType);
+router.get('/',              requirePermission('delivery_types.view'), listDeliveryTypes);
+router.get('/:key',          requirePermission('delivery_types.view'), getDeliveryType);
+router.patch('/:key',        requirePermission('delivery_types.update'), updateDeliveryType);
 
 // Serviceable pincodes for a delivery type
-router.get('/:key/pincodes',           listPincodes);
-router.post('/:key/pincodes',          addPincode);
-router.patch('/:key/pincodes/:pincode', updatePincode);
-router.delete('/:key/pincodes/:pincode', removePincode);
+router.get('/:key/pincodes',           requirePermission('delivery_types.view'), listPincodes);
+router.post('/:key/pincodes',          requirePermission('pincodes.create'), addPincode);
+router.patch('/:key/pincodes/:pincode', requirePermission('pincodes.update'), updatePincode);
+router.delete('/:key/pincodes/:pincode', requirePermission('pincodes.delete'), removePincode);
 
 export default router;

@@ -236,9 +236,19 @@ class ClientService {
     return toPublicClient(user, kyc?.status ?? null);
   }
 
-  async updateClientStatus(clientId: string, adminId: string, status: UserStatus): Promise<PublicClient> {
+  async updateClientStatus(
+    clientId: string, adminId: string, status: UserStatus, canReviewKyc: boolean,
+  ): Promise<PublicClient> {
     const user = await User.findOne({ _id: clientId, role: ROLES.END_CLIENT, deletedAt: null });
     if (!user) throw AppError.notFound('Client');
+
+    const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
+    // These statuses are KYC decisions. Re-enabling a client whose KYC is already approved is not.
+    const isKycDecision = status === STATUS.REJECTED || status === STATUS.ON_HOLD
+      || (status === STATUS.APPROVED && kyc?.status !== 'approved');
+    if (isKycDecision && !canReviewKyc) {
+      throw AppError.forbidden("You don't have permission to do this (Approve, reject or hold KYC).");
+    }
 
     const previousStatus = user.status;
     user.status = status;
@@ -252,7 +262,6 @@ class ClientService {
       details: { previousStatus, status },
     });
 
-    const kyc = await Kyc.findOne({ endClientId: user._id, deletedAt: null }).select('status');
     return toPublicClient(user, kyc?.status ?? null);
   }
 

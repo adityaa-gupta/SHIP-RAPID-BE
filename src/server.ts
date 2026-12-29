@@ -16,6 +16,7 @@ import reportRoutes from './routes/reportRoutes';
 import rateCardRoutes from './routes/rateCardRoutes';
 import pincodeRoutes from './routes/pincodeRoutes';
 import deliveryTypeRoutes from './routes/deliveryTypeRoutes';
+import { roleRouter, teamRouter } from './routes/teamRoutes';
 import deliveryPartnerRoutes from './routes/deliveryPartnerRoutes';
 import {
   intlRateCardAdminRouter,
@@ -48,6 +49,8 @@ app.use('/api/v1/international', intlQuotesRouter);
 app.use('/api/v1/pincodes', pincodeRoutes);
 app.use('/api/v1/admin/delivery-types', deliveryTypeRoutes);
 app.use('/api/v1/admin/delivery-partners', deliveryPartnerRoutes);
+app.use('/api/v1/admin/roles', roleRouter);
+app.use('/api/v1/admin/team', teamRouter);
 
 app.get('/', (_req, res) => { res.json({ message: 'Ship-Rapid API is running' }); });
 app.get('/api/v1/health', (_req, res) => { res.json({ status: 'ok' }); });

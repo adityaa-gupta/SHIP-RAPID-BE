@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middlewares/authMiddleware';
-import { ROLES } from '../constants/roles';
+import { requireAuth, requireAdminPanel, requirePermission } from '../middlewares/authMiddleware';
 import {
   getSummary,
   getOrdersOverTime,
@@ -15,7 +14,7 @@ import {
 } from '../controllers/reportController';
 
 const router = Router();
-router.use(requireAuth, requireRole(ROLES.ADMIN));
+router.use(requireAuth, requireAdminPanel, requirePermission('dashboard.view'));
 
 router.get('/summary',                getSummary);
 router.get('/orders-over-time',       getOrdersOverTime);

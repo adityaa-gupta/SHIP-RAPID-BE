@@ -72,6 +72,9 @@ function p(text: string): string {
   return `<p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.65">${text}</p>`;
 }
 
+const escapeHtml = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export const templates = {
   userRegistered: (): EmailTemplate => ({
     subject: "Welcome to ShipRapid — Complete your KYC to get started",
@@ -142,6 +145,23 @@ export const templates = {
         ${p('<span style="font-size:13px;color:#6B7280">If you didn\'t request a password reset, you can safely ignore this email — your password will not change.</span>')}
         <p style="margin:12px 0 0;font-size:12px;color:#9CA3AF;word-break:break-all">
           Or copy this link: <a href="${resetUrl}" style="color:#E8920A">${resetUrl}</a>
+        </p>
+      `,
+    ),
+  }),
+
+  teamInvite: (name: string, roleName: string, inviteUrl: string): EmailTemplate => ({
+    subject: "You've been added to the ShipRapid team — Set your password",
+    html: baseLayout(
+      "#E8920A",
+      "Join the ShipRapid team",
+      `
+        ${p(`Hi ${escapeHtml(name)},`)}
+        ${p(`You've been given access to the <strong>ShipRapid admin panel</strong> as <strong>${escapeHtml(roleName)}</strong>. Click the button below to set your password and sign in.`)}
+        ${ctaButton(inviteUrl, "Set My Password")}
+        ${p('<span style="font-size:13px;color:#6B7280">This link expires in <strong style="color:#374151">48 hours</strong>. If you didn\'t expect this, you can safely ignore this email.</span>')}
+        <p style="margin:8px 0 0;font-size:12px;color:#9CA3AF;word-break:break-all">
+          Or copy this link: <a href="${inviteUrl}" style="color:#E8920A">${inviteUrl}</a>
         </p>
       `,
     ),
