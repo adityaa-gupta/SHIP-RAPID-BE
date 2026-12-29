@@ -9,6 +9,7 @@ export interface IUser extends Document {
   name: string | null;
   mobile: string | null;
   role: Role;
+  adminRoleId: mongoose.Types.ObjectId | null;   // set only when role = staff
   status: UserStatus;
   lastLoginAt: Date | null;
   passwordResetToken: string | null;
@@ -51,6 +52,11 @@ const userSchema = new Schema<IUser>(
       enum: Object.values(ROLES),
       default: ROLES.END_CLIENT,
       required: true,
+    },
+    adminRoleId: {
+      type: Schema.Types.ObjectId,
+      ref: 'AdminRole',
+      default: null,
     },
     status: {
       type: String,
@@ -99,5 +105,8 @@ const userSchema = new Schema<IUser>(
   },
   { timestamps: true },
 );
+
+// Team list and "is this role in use?"
+userSchema.index({ role: 1, adminRoleId: 1 });
 
 export const User = mongoose.model<IUser>('User', userSchema);

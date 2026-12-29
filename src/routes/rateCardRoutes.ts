@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middlewares/authMiddleware';
-import { ROLES } from '../constants/roles';
+import { requireAuth, requireAdminPanel, requirePermission } from '../middlewares/authMiddleware';
 import {
   listRateCards,
   getRateCard,
@@ -13,17 +12,17 @@ import {
 } from '../controllers/rateCardController';
 
 const router = Router();
-router.use(requireAuth, requireRole(ROLES.ADMIN));
+router.use(requireAuth, requireAdminPanel);
 
-router.get('/',    listRateCards);
-router.post('/',   createRateCard);
-router.get('/:id', getRateCard);
-router.put('/:id', updateRateCard);
-router.delete('/:id', deleteRateCard);
+router.get('/',    requirePermission('rate_cards.view'), listRateCards);
+router.post('/',   requirePermission('rate_cards.create'), createRateCard);
+router.get('/:id', requirePermission('rate_cards.view'), getRateCard);
+router.put('/:id', requirePermission('rate_cards.update'), updateRateCard);
+router.delete('/:id', requirePermission('rate_cards.delete'), deleteRateCard);
 
 // Zone management within a rate card
-router.post('/:id/zones',                addZone);
-router.put('/:id/zones/:zoneName',       updateZone);
-router.delete('/:id/zones/:zoneName',    removeZone);
+router.post('/:id/zones',                requirePermission('rate_cards.update'), addZone);
+router.put('/:id/zones/:zoneName',       requirePermission('rate_cards.update'), updateZone);
+router.delete('/:id/zones/:zoneName',    requirePermission('rate_cards.update'), removeZone);
 
 export default router;

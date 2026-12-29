@@ -9,6 +9,7 @@ import { AUDIT_ACTIONS } from '../constants/auditActions';
 import { AppError } from '../lib/AppError';
 import { sendMail } from '../lib/mailer';
 import { templates } from '../lib/emailTemplates';
+import { getAccess, type Access } from './accessService';
 
 interface PublicUser {
   id: string;
@@ -20,7 +21,7 @@ interface PublicUser {
 }
 
 interface LoginResult {
-  user: PublicUser;
+  user: PublicUser & Access;
   tokens: Tokens;
 }
 
@@ -104,11 +105,13 @@ class AuthService {
     user.passwordHash = await hashPassword(password);
     user.inviteToken = null;
     user.inviteTokenExpiry = null;
-    user.status = STATUS.PENDING;
+    // Clients still have KYC to do; team members are ready to work.
+    const isStaff = user.role === ROLES.STAFF;
+    user.status = isStaff ? STATUS.APPROVED : STATUS.PENDING;
     await user.save();
 
     AuditLog.create({
-      action: AUDIT_ACTIONS.CLIENT_ONBOARDED,
+      action: isStaff ? AUDIT_ACTIONS.TEAM_MEMBER_JOINED : AUDIT_ACTIONS.CLIENT_ONBOARDED,
       performedBy: user._id as mongoose.Types.ObjectId,
       targetId: user._id as mongoose.Types.ObjectId,
       targetModel: 'User',
@@ -116,7 +119,7 @@ class AuthService {
     }).catch((e) => console.error('client onboarded audit log failed:', e.message));
 
     return {
-      user: toPublicUser(user),
+      user: { ...toPublicUser(user), ...(await getAccess(user)) },
       tokens: generateTokens(user),
     };
   }
@@ -144,7 +147,7 @@ class AuthService {
     await user.save();
 
     return {
-      user: toPublicUser(user),
+      user: { ...toPublicUser(user), ...(await getAccess(user)) },
       tokens: generateTokens(user),
     };
   }

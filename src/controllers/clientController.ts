@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import clientService from '../services/clientService';
 import { successResponse, errorResponse } from '../helpers/responseHelper';
 import { inviteClientSchema, createClientSchema } from '../validators/clientValidator';
+import { hasPermission } from '../middlewares/authMiddleware';
 import { AppError } from '../lib/AppError';
 import { DELIVERY_TYPES, type DeliveryType } from '../constants/deliveryTypes';
 
@@ -111,6 +112,7 @@ export const updateClientStatus = async (req: Request, res: Response): Promise<v
       req.params.id as string,
       req.user!.id,
       status as import('../constants/status').UserStatus,
+      hasPermission(req, 'kyc.review'),
     );
     successResponse(res, { client });
   } catch (error) {

@@ -1,13 +1,12 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middlewares/authMiddleware';
-import { ROLES } from '../constants/roles';
+import { requireAuth, requireAdminPanel, requirePermission } from '../middlewares/authMiddleware';
 import { listAuditLogs, listClientAuditLogs } from '../controllers/auditLogController';
 
 const router = Router();
 
-router.use(requireAuth, requireRole(ROLES.ADMIN));
+router.use(requireAuth, requireAdminPanel);
 
-router.get('/', listAuditLogs);
-router.get('/client/:id', listClientAuditLogs);
+router.get('/', requirePermission('audit_logs.view'), listAuditLogs);
+router.get('/client/:id', requirePermission('audit_logs.view'), listClientAuditLogs);
 
 export default router;

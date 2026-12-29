@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { hasPermission, denyPermission } from '../middlewares/authMiddleware';
 import { Request, Response } from 'express';
 import orderService from '../services/orderService';
 import dispatchService from '../services/dispatchService';
@@ -351,6 +352,12 @@ export const adminUpdateOrderStatus = async (req: Request, res: Response): Promi
     errorResponse(res, 'VALIDATION_FAILED', 'Invalid input data', parsed.error.format(), 400);
     return;
   }
+  // Cancelling and other status changes are separate permissions on the same endpoint.
+  const needed = parsed.data.status === ORDER_STATUS.CANCELLED ? 'orders.cancel' : 'orders.update_status';
+  if (!hasPermission(req, needed)) {
+    denyPermission(res, needed);
+    return;
+  }
   try {
     // Cancelling must also reach the courier, so it has its own path.
     if (parsed.data.status === ORDER_STATUS.CANCELLED) {
@@ -457,7 +464,10 @@ export const adminBulkUpdateOrderStatus = async (req: Request, res: Response): P
 
   try {
     const bulkResult = await orderService.bulkUpdateOrderStatus(
-      req.user!.id, validRows, (id, note) => dispatchService.cancelOrder(id, req.user!.id, { note }),
+      req.user!.id, validRows, async (id, note) => {
+        if (!hasPermission(req, 'orders.cancel')) throw AppError.forbidden("You don't have permission to cancel orders");
+        return dispatchService.cancelOrder(id, req.user!.id, { note });
+      },
     );
     successResponse(res, {
       successCount: bulkResult.successCount,

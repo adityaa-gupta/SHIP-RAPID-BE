@@ -447,3 +447,14 @@ Other seeders/migrations: `npm run seed:intl-all` (UPS/FedEx/GPX international t
 | Validator | `deliveryTypeValidator.ts` | updatePincodeSchema (serviceability/prepaid/cod/centers) |
 | Validator | `rateCardValidator.ts` | Rate card create/update Zod schemas |
 | Script | `scripts/seed-rate-card.ts` | Seed default B2B + B2C rate cards |
+
+---
+
+## Roles and Permissions
+
+- `role` on User: `admin` (super admin, always everything), `staff` (limited by `adminRoleId` → `AdminRole.permissions`), `end_client`.
+- `src/constants/permissions.ts` is the only list of permissions. `requires` adds what an action depends on when a role is saved.
+- **Every new admin endpoint must name its permission:** router uses `requireAuth, requireAdminPanel`, each route adds `requirePermission('x.y')`. Never use `requireRole(ROLES.ADMIN)`: it locks staff out.
+- Permissions are read from the DB on every request, so role changes and disabling someone apply immediately.
+- One endpoint, two permissions: `PATCH /admin/orders/:id/status` and bulk status need `orders.cancel` for CANCELLED, `orders.update_status` otherwise. Setting a client to approved/rejected/on_hold needs `kyc.review`.
+- Roles and team (`/admin/roles`, `/admin/team`) are super-admin only and must stay out of the permission list, so nobody can raise their own access.
