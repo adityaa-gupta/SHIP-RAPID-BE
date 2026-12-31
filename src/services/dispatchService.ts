@@ -120,6 +120,8 @@ class DispatchService {
       }});
       console.log(`[dispatch] order ${order.orderNumber} dispatched via ${partner.code}, AWB ${result.awb}`);
 
+      if (partner.code !== 'boxd' && order.partnerOrderId) await this.cancelLeftoverBoxdOrder(order, order.partnerOrderId);
+
       await orderService.updateOrderStatus(String(order._id), ORDER_STATUS.MANIFEST_GENERATED, {
         source: TRACKING_SOURCE.PARTNER_SYNC,
         partnerStatus: 'shipped',
@@ -230,8 +232,10 @@ class DispatchService {
       else if (order.awb) outcome = `Cancelled here only; courier not contacted, AWB ${order.awb}`;
 
       // Boxd cancels only the shipment; its order goes back to "new" and could be shipped again.
-      if (order.partnerOrderId) {
-        await Order.updateOne({ _id: order._id }, { $set: { leftoverBoxdOrderId: order.partnerOrderId } });
+      const boxdOrderId = order.partnerOrderId ?? order.leftoverBoxdOrderId;
+      if (boxdOrderId) {
+        await Order.updateOne({ _id: order._id }, { $set: { leftoverBoxdOrderId: boxdOrderId } });
+        await this.cancelLeftoverBoxdOrder(order, boxdOrderId);
       }
 
       return await orderService.updateOrderStatus(orderId, ORDER_STATUS.CANCELLED, {
@@ -241,6 +245,29 @@ class DispatchService {
       });
     } finally {
       await Order.updateOne({ _id: order._id }, { $set: { dispatchingAt: null } });
+    }
+  }
+
+  /**
+   * Best effort: cancel the unshipped copy on Boxd. On success the admin warning
+   * (leftoverBoxdOrderId) goes away; otherwise it stays. Never throws, because the
+   * booking or cancellation it follows has already happened. The result is only logged:
+   * timeline notes are visible to clients.
+   */
+  private async cancelLeftoverBoxdOrder(order: IOrder, boxdOrderId: string): Promise<void> {
+    try {
+      const boxd = await DeliveryPartner.findOne({ code: 'boxd', deletedAt: null }).select('+credentials');
+      const adapter = boxd && getAdapter(boxd);
+      if (!adapter?.cancelUnshippedOrder) throw new Error('Boxd is not set up');
+      await adapter.cancelUnshippedOrder(boxdOrderId);
+      await Order.updateOne({ _id: order._id }, { $set: {
+        leftoverBoxdOrderId: null,
+        // A cancelled Boxd order can't be shipped, so a reopened order needs a new one.
+        ...(order.awb ? {} : { partnerOrderId: null }),
+      }});
+      console.log(`[dispatch] unshipped Boxd order ${boxdOrderId} of ${order.orderNumber} cancelled`);
+    } catch (err) {
+      console.error(`[dispatch] could not cancel Boxd order ${boxdOrderId} of ${order.orderNumber}: ${(err as Error).message}`);
     }
   }
 

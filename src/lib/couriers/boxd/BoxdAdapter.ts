@@ -18,6 +18,8 @@ const DEFAULT_BASE = 'https://api.boxdlogistics.com';
 // Boxd's rate API lists couriers that are inactive for the account, so shipping
 // can take several attempts. Bounded so a request can't walk the whole list.
 const MAX_SHIP_ATTEMPTS = 15;
+// Runs after another courier call in the same request, so it must not wait the full 30 s.
+const CANCEL_ORDER_TIMEOUT_MS = 10_000;
 
 // NDR action paths differ across Boxd docs — kept as config constants.
 // TODO: confirm the correct production paths with Boxd before go-live (spec §12 Q1).
@@ -334,7 +336,7 @@ export class BoxdAdapter implements CourierAdapter {
 
   // ── Cancel ──────────────────────────────────────────────────────────────────
   async cancel(order: IOrder): Promise<void> {
-    if (!order.awb) return;                       // never shipped — Boxd has no API to cancel that
+    if (!order.awb) return;                       // never shipped — see cancelUnshippedOrder
     // Returning quietly here would report a live shipment as cancelled.
     if (!order.partnerOrderId) throw new CourierError('Boxd order id is missing, so the shipment cannot be cancelled from here', { code: 'BOXD_NO_ORDER', httpStatus: 400 });
     const res = await this.client.post<{ detail?: string }>('/seller/v1/order/cancel-shipment/', {
@@ -343,6 +345,24 @@ export class BoxdAdapter implements CourierAdapter {
     if (!/cancelled successfully/i.test(res.detail ?? '')) {
       throw new CourierError(res.detail || 'Boxd cancel failed', { code: 'BOXD_CANCEL', httpStatus: 400, raw: res });
     }
+  }
+
+  /** Boxd refuses this when the order has an AWB, so it can never cancel a live shipment. */
+  async cancelUnshippedOrder(partnerOrderId: string): Promise<void> {
+    type Result = { detail?: string; cancelled?: { order_id: number | string }[]; skipped?: { order_id: number | string; reason?: string; message?: string }[] };
+    let res: Result;
+    try {
+      res = await this.client.post<Result>('/seller/v1/order/cancel/', { order_ids: [Number(partnerOrderId) || partnerOrderId] }, CANCEL_ORDER_TIMEOUT_MS);
+    } catch (err) {
+      // When nothing was cancelled Boxd answers 400, with the reason in `skipped`.
+      if (!(err instanceof CourierError) || err.httpStatus !== 400 || !Array.isArray(err.raw?.skipped)) throw err;
+      res = err.raw as Result;
+    }
+    const isOurs = (o: { order_id: number | string }) => String(o.order_id) === partnerOrderId;
+    if (res.cancelled?.some(isOurs)) return;
+    const refused = res.skipped?.find(isOurs);
+    if (refused?.reason === 'already_cancelled') return;
+    throw new CourierError(refused?.message || res.detail || 'Boxd did not confirm the cancellation', { code: 'BOXD_CANCEL_ORDER', httpStatus: 400, raw: res });
   }
 
   // ── NDR ─────────────────────────────────────────────────────────────────────

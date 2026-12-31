@@ -112,7 +112,7 @@ export interface IOrder extends Document {
   labelUrl: string | null;              // OUR Supabase URL (not the courier's expiring one)
   dispatchError: string | null;         // last dispatch error; cleared on success
   dispatchingAt: Date | null;           // set while a dispatch/cancel is in flight (prevents double booking)
-  leftoverBoxdOrderId: string | null;   // unshipped copy still on Boxd; no API to cancel it, an admin must
+  leftoverBoxdOrderId: string | null;   // unshipped copy still on Boxd that we could not cancel; an admin must
 
   qcRequired: boolean;
   placedByAdmin: boolean;

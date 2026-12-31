@@ -18,10 +18,10 @@ export class BoxdClient {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async request<T = any>(method: 'GET' | 'POST', path: string, opts: { params?: unknown; data?: unknown } = {}): Promise<T> {
+  async request<T = any>(method: 'GET' | 'POST', path: string, opts: { params?: unknown; data?: unknown; timeoutMs?: number } = {}): Promise<T> {
     const started = Date.now();
     try {
-      const res = await this.http.request<T>({ method, url: path, params: opts.params, data: opts.data, headers: this.headers() });
+      const res = await this.http.request<T>({ method, url: path, params: opts.params, data: opts.data, headers: this.headers(), timeout: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS });
       console.log(`[boxd] ${method} ${path} → ${res.status} (${Date.now() - started}ms)`);
       return res.data;
     } catch (err) {
@@ -35,5 +35,5 @@ export class BoxdClient {
   }
 
   get<T = unknown>(path: string, params?: unknown) { return this.request<T>('GET', path, { params }); }
-  post<T = unknown>(path: string, data?: unknown) { return this.request<T>('POST', path, { data }); }
+  post<T = unknown>(path: string, data?: unknown, timeoutMs?: number) { return this.request<T>('POST', path, { data, timeoutMs }); }
 }

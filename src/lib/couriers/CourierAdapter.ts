@@ -107,6 +107,8 @@ export interface CourierAdapter {
   checkServiceability(input: RateInput): Promise<boolean>;
   getLabel(order: IOrder): Promise<string>;   // returns OUR Supabase URL
   cancel(order: IOrder): Promise<void>;
+  /** Cancel an order that exists at the partner but has no live shipment. Throws if not confirmed. */
+  cancelUnshippedOrder?(partnerOrderId: string): Promise<void>;
 
   // NDR
   getNdr(awbs: string[]): Promise<NdrRecord[]>;
